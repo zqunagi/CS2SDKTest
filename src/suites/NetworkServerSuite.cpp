@@ -702,6 +702,15 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 		context.Detail("-> %p", static_cast<void*>(service_->GetGameSpawnGroupMgr()));
 	});
 
+	// Restored with the INetworkGameServer overload to see whether it still
+	// crashes: both take a CUtlString* for the reason, so both get a real one.
+	CS2ST_CALL(context, "INetworkServerService::IsSaveRestoreAllowed", {
+		CUtlString reason;
+		const bool allowed = service_->IsSaveRestoreAllowed(&reason);
+		context.Detail("-> %s, reason \"%s\"", allowed ? "true" : "false",
+			reason.Get() != nullptr ? reason.Get() : "(null)");
+	});
+
 	CS2ST_CALL(context, "INetworkServerService::IsChangelevelPending", {
 		// A read-only state query the rework named; whatever it answers about
 		// this server, the call surviving is the slot check.
@@ -770,10 +779,6 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 		"changelevel state, which this suite has none of");
 	context.SkipCall("INetworkServerService::PreserveSteamID",
 		"changes how the next session's identity is assigned");
-	context.SkipCall("INetworkServerService::IsSaveRestoreAllowed",
-		"the rework-typed overload takes a CUtlString* reason out-parameter; "
-		"the INetworkGameServer row below records why even a null one is not "
-		"probed");
 	context.SkipCall("INetworkServerService::EnterSyncInterval",
 		"begins a serializer sync window; previously unk104");
 	context.SkipCall("INetworkServerService::ExitSyncInterval",
@@ -963,6 +968,17 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 
 	CS2ST_CALL(context, "INetworkGameServer::IsBackgroundMap", {
 		context.Detail("-> %s", game_server_->IsBackgroundMap() ? "true" : "false");
+	});
+
+	// Restored to see whether it still crashes. It was skipped with "causes a
+	// crash if called" when it took no argument; the SDK now declares a
+	// CUtlString* out-parameter for the reason, and a call with nothing there
+	// would have the engine write through garbage, so this passes a real one.
+	CS2ST_CALL(context, "INetworkGameServer::IsSaveRestoreAllowed", {
+		CUtlString reason;
+		const bool allowed = game_server_->IsSaveRestoreAllowed(&reason);
+		context.Detail("-> %s, reason \"%s\"", allowed ? "true" : "false",
+			reason.Get() != nullptr ? reason.Get() : "(null)");
 	});
 
 	CS2ST_CALL(context, "INetworkGameServer::IsChangelevelPending", {
@@ -2021,7 +2037,6 @@ void NetworkServerSuite::NoteSideEffectingCalls(TestContext& context)
 	context.SkipCall("INetworkGameServer::SetSpawnGroupDescription", "mutates spawn group state");
 	context.SkipCall("INetworkGameServer::PrintSpawnGroupStatus",
 		"writes an unbounded dump to the game console rather than returning it");
-	context.SkipCall("INetworkGameServer::IsSaveRestoreAllowed", "causes a crash if called");
 	context.SkipCall("INetworkGameServer::SetMapName", "renames the running level");
 	context.SkipCall("INetworkGameServer::ActivateServer", "activates the server session");
 	context.SkipCall("INetworkGameServer::PrepareForAssetLoad", "moves the load state machine");
