@@ -63,10 +63,6 @@ const char* LoopModeTypeName(int type)
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool LoopModeSuite::Acquire(TestContext& context)
 {
 #if !CS2ST_WINDOWS
@@ -89,10 +85,6 @@ bool LoopModeSuite::Acquire(TestContext& context)
 	return false;
 #endif
 }
-
-// -----------------------------------------------------------------------------
-//  Finding the registrations
-// -----------------------------------------------------------------------------
 
 bool LoopModeSuite::FindRegistrations(TestContext& context)
 {
@@ -146,10 +138,6 @@ bool LoopModeSuite::FindRegistrations(TestContext& context)
 	});
 	return found && registration_count_ > 0;
 }
-
-// -----------------------------------------------------------------------------
-//  Calls
-// -----------------------------------------------------------------------------
 
 void LoopModeSuite::ExerciseCalls(TestContext& context)
 {
@@ -241,10 +229,6 @@ void LoopModeSuite::ExerciseCalls(TestContext& context)
 	// ILoopMode method that drives a loop transition, are skipped per
 	// registration inside ExerciseFactory / ExerciseLoopMode.
 }
-
-// -----------------------------------------------------------------------------
-//  The engine's own record of a loop mode
-// -----------------------------------------------------------------------------
 
 // CEngineServiceMgr::RegisterLoopMode (2026-11 Linux libengine2.so) keeps one
 // object per registered loop, in an array of pointers at this+56 with the

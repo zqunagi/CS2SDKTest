@@ -38,9 +38,8 @@
 namespace cs2st
 {
 
-// The private members of CEntityIdentity. Has to sit in cs2st itself rather
-// than an anonymous namespace: the explicit instantiation behind the macro
-// must be made from the namespace that owns PrivateFieldBind.
+// Must sit in cs2st, not an anonymous namespace: the explicit instantiation
+// behind the macro has to be made from the namespace that owns PrivateFieldBind.
 CS2ST_PRIVATE_FIELD(SchemaDiffIdentityAttributes,  CEntityIdentity, CEntityAttributeTable*,  m_pAttributes);
 CS2ST_PRIVATE_FIELD(SchemaDiffGameTimeValue,       GameTime_t,      float,                   m_Value);
 
@@ -49,8 +48,6 @@ namespace
 
 constexpr int kMaxPlausibleCount = 1000000;
 constexpr int kMaxFieldsPerClass = 20000;
-
-// ---- what the engine says ---------------------------------------------------
 
 struct SnapBase
 {
@@ -205,8 +202,6 @@ void CaptureAll(Snapshot& out, CSchemaSystem* system)
 	}
 }
 
-// ---- the dump ---------------------------------------------------------------
-
 void AppendJsonString(std::string& out, const std::string& text)
 {
 	out += '"';
@@ -292,7 +287,7 @@ std::string ToJson(const Snapshot& snap)
 	return out;
 }
 
-/** Same directory rule as ResultSink: CST_RESULT_DIR, else the log directory. */
+// Same directory rule as ResultSink: CST_RESULT_DIR, else the log directory.
 std::string DumpDirectory()
 {
 	const char* env_dir = std::getenv("CST_RESULT_DIR");
@@ -328,8 +323,6 @@ bool WriteDump(TestContext& context, const Snapshot& snap)
 	return written == json.size();
 }
 
-// ---- what the SDK says ------------------------------------------------------
-
 struct SdkField
 {
 	const char* name;
@@ -358,20 +351,13 @@ struct SdkEnum
 #define SDK_FIELD(type, member) { #member, offsetof(type, member) }
 #define SDK_ENUMERATOR(name) { #name, static_cast<long long>(name) }
 
-/**
- * Every SDK class that mirrors a schema class by hand.
- *
- * To cover another class: add it here, field by field. Names are what the
- * schema calls them, which the SDK keeps as the member name. A member the
- * schema does not list is reported, so a typo here is visible rather than
- * silently skipped.
- */
+// Every SDK class that mirrors a schema class by hand. A schema member the
+// SDK table lacks is reported, so a typo here is visible.
 std::vector<SdkClass> BuildSdkClasses()
 {
 	std::vector<SdkClass> classes;
 
-	// The private members need an object to be measured against. Nothing is
-	// constructed or read: only the distance from base to member is taken.
+	// Nothing is constructed or read: only the distance from base to member is taken.
 	alignas(16) static unsigned char scratch[sizeof(CEntityIdentity)];
 	const CEntityIdentity* base = reinterpret_cast<const CEntityIdentity*>(scratch);
 
@@ -394,10 +380,8 @@ std::vector<SdkClass> BuildSdkClasses()
 	};
 	classes.push_back(identity);
 
-	// ---- batch 1: entity2 and the small value types they are built from -----
-	// Each list is the SDK's data members that the schema also names; members
-	// the schema does not list (vtable pointers, untagged fields) are left out
-	// of the table on purpose - the diff reports the schema-only side itself.
+	// SDK data members the schema also names; vtable pointers and untagged fields
+	// are left out, the diff reports the schema-only side itself.
 
 	SdkClass instance;
 	instance.name = "CEntityInstance";
@@ -519,8 +503,6 @@ std::vector<SdkClass> BuildSdkClasses()
 		SDK_FIELD(EntityIOQueuePrioritizedEvent_t, m_paramMap),
 	};
 	classes.push_back(io_event);
-
-	// ---- batch 2: geometry, physics surfaces, entity I/O, transmit -----------
 
 	SdkClass aabb;
 	aabb.name = "AABB_t";
@@ -1031,8 +1013,6 @@ std::vector<SdkEnum> BuildSdkEnums()
 	return enums;
 }
 
-// ---- the diff ---------------------------------------------------------------
-
 constexpr int kMaxListedExtras = 40;
 
 void CompareClass(TestContext& context, const SdkClass& sdk, const Snapshot& snap)
@@ -1156,7 +1136,6 @@ void CompareEnum(TestContext& context, const SdkEnum& sdk, const Snapshot& snap)
 			}
 			if (!present)
 			{
-				// Perhaps renamed rather than removed: say what holds that value now.
 				const char* holder = nullptr;
 				for (const SnapEnumerator& candidate : engine.values)
 				{

@@ -1,19 +1,11 @@
 /**
- * cst_run.exe - the Windows counterpart of cst_run.sh.
+ * cst_run.exe: the Windows counterpart of cst_run.sh. Starts the CS2 dedicated server with
+ * cs2sdktest.dll injected, lets the library test every interface once, and exits with the
+ * server's exit status.
  *
- * Starts the CS2 dedicated server with cs2sdktest.dll injected, lets the library
- * test every interface once, and exits with the server's exit status.
- *
- * Linux has LD_PRELOAD for this; Windows has nothing equivalent, so the DLL is
- * put into the process with Microsoft Detours: DetourCreateProcessWithDllEx
- * starts cs2.exe suspended, adds the DLL to the new process's import table, and
- * resumes it. The loader then maps the DLL (and runs its DllMain) before
- * cs2.exe's own entry point, which is the moment LD_PRELOAD gives you. Nothing
- * on disk is modified: cs2.exe stays as Steam left it.
- *
- * Lives next to the library, in <csgo>\cs2sdktest\bin, and finds everything else from
- * there. The server's console output stays in this console, and anything you type
- * goes to the engine's console as usual.
+ * Windows has no LD_PRELOAD: DetourCreateProcessWithDllEx starts cs2.exe suspended and adds the
+ * DLL to its import table, so the loader maps it and runs DllMain before cs2.exe's entry point.
+ * Nothing on disk is modified. Lives in <csgo>\cs2sdktest\bin and finds everything else from there.
  *
  *   cst_run.exe [options] [-- <extra cs2 arguments>]
  */
@@ -94,7 +86,6 @@ bool IsNumber(const std::wstring& text)
 	return true;
 }
 
-/** Quotes one argument the way CommandLineToArgvW / the CRT will read it back. */
 std::wstring QuoteArgument(const std::wstring& arg)
 {
 	if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos)
@@ -194,9 +185,8 @@ std::wstring ThisExecutable()
 }
 
 /**
- * DetourCreateProcessWithDllEx takes the DLL path as a narrow string. A path that
- * the ANSI code page cannot represent is retried as its 8.3 short name, which is
- * always ASCII; if that is not available either, there is nothing to pass.
+ * DetourCreateProcessWithDllEx takes a narrow DLL path. A path the ANSI code page cannot represent
+ * is retried as its 8.3 short name (always ASCII); if that is unavailable there is nothing to pass.
  */
 bool ToAnsiPath(const std::wstring& wide, std::string& out)
 {
@@ -235,7 +225,6 @@ bool ToAnsiPath(const std::wstring& wide, std::string& out)
 	return convert(shortened, out);
 }
 
-/** Process id of a running cs2.exe that was started from `cs2_path`, or 0. */
 DWORD FindRunningServer(const std::wstring& cs2_path)
 {
 	const HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -275,8 +264,7 @@ DWORD FindRunningServer(const std::wstring& cs2_path)
 
 BOOL WINAPI OnConsoleControl(DWORD type)
 {
-	// Ctrl-C goes to cs2.exe as well (same console); this process only has to
-	// outlive it long enough to report how it ended.
+	// Ctrl-C reaches cs2.exe too (same console); this process only has to outlive it to report how it ended.
 	return type == CTRL_C_EVENT ? TRUE : FALSE;
 }
 
@@ -346,7 +334,6 @@ int wmain(int argc, wchar_t** argv)
 		return exit_code;
 	}
 
-	// <server>\game\csgo\cs2sdktest\bin\cst_run.exe  ->  <server>
 	const std::wstring here = ParentOf(ThisExecutable(), 1);
 	const std::wstring library = FullPath(here + L"\\" + kLibraryName);
 	if (library.empty() || !FileExists(library))
@@ -370,7 +357,6 @@ int wmain(int argc, wchar_t** argv)
 			cs2_path.c_str(), server_dir.c_str());
 	}
 
-	// Never start a second server on top of one somebody is already running.
 	if (const DWORD running = FindRunningServer(cs2_path))
 	{
 		return Fail(3, L"a cs2.exe from this server is already running (pid %lu)", running);
@@ -383,9 +369,7 @@ int wmain(int argc, wchar_t** argv)
 		               L"move the server to a plain-ASCII path", library.c_str());
 	}
 
-	// What the library reads (see the README). Only set what was asked for; the
-	// library has its own defaults for the rest. The child inherits this process's
-	// environment.
+	// Environment the library reads. Only set what was asked for; the child inherits it.
 	::SetEnvironmentVariableW(L"CST_RUN", L"1");
 	if (!options.delay.empty())      ::SetEnvironmentVariableW(L"CST_RUN_DELAY", options.delay.c_str());
 	if (!options.suite.empty())      ::SetEnvironmentVariableW(L"CST_RUN_SUITE", options.suite.c_str());
@@ -393,7 +377,7 @@ int wmain(int argc, wchar_t** argv)
 	if (!options.build_id.empty())   ::SetEnvironmentVariableW(L"CST_BUILD_ID", options.build_id.c_str());
 	if (!options.result_dir.empty()) ::SetEnvironmentVariableW(L"CST_RESULT_DIR", options.result_dir.c_str());
 
-	// The cs2 arguments used by default are the ones the automated runs use.
+	// Default cs2 arguments are the ones the automated runs use.
 	std::wstring command_line = QuoteArgument(cs2_path);
 	const std::vector<std::wstring> defaults = {
 		L"-dedicated", L"+hostport", options.port, L"+game_type", L"0", L"+game_mode", L"1",
@@ -425,7 +409,6 @@ int wmain(int argc, wchar_t** argv)
 	::ZeroMemory(&process, sizeof(process));
 	startup.cb = sizeof(startup);
 
-	// CreateProcess may write to the command line, so it needs a mutable buffer.
 	std::vector<wchar_t> mutable_command(command_line.begin(), command_line.end());
 	mutable_command.push_back(L'\0');
 

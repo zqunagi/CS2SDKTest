@@ -12,13 +12,8 @@ namespace cs2st
 namespace
 {
 
-/**
- * Appends `text` to `out` as the inside of a JSON string.
- *
- * Details carry bytes straight from the engine (names, paths, error text), so
- * they are not guaranteed to be valid UTF-8; anything that is not becomes '?'
- * rather than producing a file no parser will open.
- */
+// Appends `text` as the inside of a JSON string. Details carry raw engine bytes that
+// may not be valid UTF-8; invalid sequences become '?'.
 void AppendEscaped(std::string& out, const std::string& text)
 {
 	static const char kHex[] = "0123456789abcdef";
@@ -97,7 +92,6 @@ void AppendEscaped(std::string& out, const std::string& text)
 	}
 }
 
-/** `"key":"value"` with no leading comma. */
 void AppendString(std::string& out, const char* key, const std::string& value)
 {
 	out += '"';
@@ -148,8 +142,7 @@ std::string ResultSink::MetaJson() const
 	out += ',';
 	AppendString(out, "started", started_utc_);
 
-	// The plugin cannot see the game's Steam build id from in here; whoever
-	// launched the server can, and passes it through.
+	// The Steam build id is not visible to the plugin; the launcher passes it in.
 	const char* build_id = std::getenv("CST_BUILD_ID");
 	if (build_id != nullptr && build_id[0] != '\0')
 	{
@@ -186,8 +179,7 @@ bool ResultSink::Open()
 	json_path_ = fs::Join(directory, "results.json");
 	started_utc_ = fs::TimestampUtc();
 
-	// A stale summary from a previous run must not outlive the start of this
-	// one: if this run dies, "no results.json" has to mean exactly that.
+	// Remove a stale summary so "no results.json" means this run died.
 	std::remove(json_path_.c_str());
 
 	file_ = std::fopen(jsonl_path_.c_str(), "wb");
@@ -212,15 +204,13 @@ void ResultSink::WriteLine(const std::string& line)
 	}
 	std::fwrite(line.data(), 1, line.size(), file_);
 	std::fputc('\n', file_);
-	// Flushed per line on purpose: the whole point is that the last line
-	// survives the process dying right after it.
+	// Flushed per line so the last line survives the process dying.
 	std::fflush(file_);
 }
 
 void ResultSink::Begin(const std::string& suite, const std::string& call)
 {
-	// Before the file check: the crash report names the call in flight even when
-	// there is no results.jsonl to write the begin line to.
+	// Before the file check: crash.json names the call even without a results.jsonl.
 	CrashRecorder::SetCall(suite.c_str(), call.c_str());
 
 	if (file_ == nullptr)
@@ -338,7 +328,7 @@ void ResultSink::Finish(const RunTally& tally)
 	WriteLine("{\"ev\":\"finish\",\"completed\":true}");
 	Close();
 
-	// Write-then-rename: a reader polling for results.json never sees half of it.
+	// Write-then-rename so a poller never sees a partial results.json.
 	const std::string tmp = json_path_ + ".tmp";
 	std::FILE* out = std::fopen(tmp.c_str(), "wb");
 	if (out == nullptr)

@@ -23,7 +23,6 @@ std::string Trim(const std::string& text)
 	return text.substr(begin, end - begin);
 }
 
-/** Strips a # comment, honouring that inside a quoted string # is literal. */
 std::string StripComment(const std::string& line)
 {
 	bool in_string = false;
@@ -42,17 +41,12 @@ std::string StripComment(const std::string& line)
 	return line;
 }
 
-/** True for the characters a bare TOML key may contain (A-Za-z0-9_-). */
 bool IsBareKeyChar(char c)
 {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
 	       (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
 
-/**
- * Reads one dotted-key table header body: the part inside [ ]. Dots outside
- * quotes split into segments; quoted segments may hold anything.
- */
 bool ParseTableKey(const std::string& body, std::string& joined, std::string& error)
 {
 	joined.clear();
@@ -91,8 +85,7 @@ bool ParseTableKey(const std::string& body, std::string& joined, std::string& er
 		}
 		else if (c == '"')
 		{
-			// A quote mid-segment (abc"def") is not TOML; reject it rather
-			// than guess at what was meant.
+			// A quote mid-segment (abc"def") is not TOML: reject.
 			if (!segment.empty())
 			{
 				error = "quoted section not at the start of a table name segment";

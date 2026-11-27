@@ -3,7 +3,6 @@
 
 #include "testkit/ITestSuite.h"
 
-// No SDK headers in the header: this suite installs no hooks.
 class ISerializedEntities;
 class CSerializedEntity;
 class CFieldPathPacker;

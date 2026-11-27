@@ -1,24 +1,12 @@
-/**
- * Byte-pattern scanning over a module the game has already mapped.
- *
- * This is the piece every CS2 plugin ships and almost none tests: resolving a
- * function from its bytes ("signature") rather than an export. The pattern
- * syntax is the ecosystem's - hex byte pairs separated by spaces, where "?" or
- * "??" matches anything - so a pattern copied out of another project's
- * gamedata means the same thing here.
- *
- * The scan bounds come from Module (PE SizeOfImage / the loaded program
- * headers), which includes headers and padding, not just executable code. A
- * signature matching twice in those bounds is reported as ambiguous rather
- * than picking the first: two hits is how a too-short pattern announces
- * itself, and the first hit is not more likely to be the function than the
- * second.
- *
- * Scanning is read-only and never faults on its own account - the memory is
- * mapped for the whole scan range - but callers still run resolution inside
- * CS2ST_CALL, because the *consequences* of a resolved address (calling it)
- * absolutely can.
- */
+// Byte-pattern scanning over an already-mapped module. Pattern syntax is the gamedata
+// ecosystem's: hex byte pairs separated by spaces, "?" or "??" matches any byte.
+//
+// Scan bounds come from Module (PE SizeOfImage / loaded program headers) and include headers
+// and padding, not just code. A pattern matching twice is reported as ambiguous rather than
+// resolved to the first hit.
+//
+// Scanning is read-only and cannot fault, but callers still run resolution inside CS2ST_CALL:
+// calling the resolved address can.
 
 #ifndef CS2SDKTEST_CORE_SIGNATURESCAN_H_
 #define CS2SDKTEST_CORE_SIGNATURESCAN_H_
@@ -32,7 +20,6 @@
 namespace cs2st
 {
 
-/** A pattern parsed once: bytes with per-position wildcard flags. */
 struct BytePattern
 {
 	std::vector<unsigned char> bytes;
@@ -44,23 +31,17 @@ struct BytePattern
 
 struct PatternScanResult
 {
-	/** Number of matches inside the scanned range (capped; see kMaxMatches). */
+	// Number of matches in the scanned range (capped at kMaxMatches).
 	std::size_t matches = 0;
 
-	/** The first match, or nullptr when there was none. */
 	const void* first = nullptr;
 
-	/** A second match, so an ambiguous pattern can show where it landed. */
 	const void* second = nullptr;
 };
 
-/** Parses "48 89 5C 24 ? ..." into bytes+wildcards. Error text when null. */
 const char* ParseBytePattern(const std::string& text, BytePattern& out);
 
-/**
- * Scans `module` for `pattern`. Never returns a guess: matches > 1 leaves
- * first/second set so the caller can report the ambiguity.
- */
+// Never returns a guess: with matches > 1, first/second are set so the caller can report it.
 PatternScanResult ScanModule(const Module& module, const BytePattern& pattern);
 
 } // namespace cs2st

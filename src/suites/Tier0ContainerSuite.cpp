@@ -18,17 +18,10 @@
 #include "testkit/StructInspector.h"
 #include "testkit/UtlVectorGuard.h"
 
-// Everything below is reached through the private/protected members the SDK
-// declares. Offsets come from the declaration (see testkit/PrivateField.h),
-// never from numbers written here.
-
-// CUtlString has one member, the pointer. (ServerConfigSuite reads it too, under
-// its own tag; tags are per translation unit.)
+// Tags are per translation unit; ServerConfigSuite reads the same field under its own tag.
 CS2ST_PRIVATE_FIELD(kT0UtlStringPtr, CUtlString, char*, m_pString);
 
-// CUtlVector<T>: m_Size and m_Memory live in CUtlVectorBase, the allocator's
-// three fields in CUtlVectorMemory_Growable. Two element types, because the
-// engine-owned vector holds void* and the local one holds int.
+// Two element types: the engine-owned vector holds void*, the local one holds int.
 typedef CUtlVectorMemory_Growable<int, int> T0IntMemory;
 typedef CUtlVectorBase<int, int, T0IntMemory> T0IntVectorBase;
 CS2ST_PRIVATE_FIELD(kT0IntVecSize,  T0IntVectorBase, int, m_Size);
@@ -45,12 +38,10 @@ CS2ST_PRIVATE_FIELD(kT0PtrMemPtr,   T0PtrMemory, void**, m_pMemory);
 CS2ST_PRIVATE_FIELD(kT0PtrMemAlloc, T0PtrMemory, int, m_nAllocationCount);
 CS2ST_PRIVATE_FIELD(kT0PtrMemGrow,  T0PtrMemory, int, m_nGrowSize);
 
-// CBufferString: the two ints are private, the string union is private too.
 CS2ST_PRIVATE_FIELD(kT0BsLength,    CBufferString, int, m_nLength);
 CS2ST_PRIVATE_FIELD(kT0BsAllocated, CBufferString, int, m_nAllocatedSize);
 CS2ST_PRIVATE_FIELD(kT0BsString,    CBufferString, char*, m_pString);
 
-// CUtlBuffer's state is all protected.
 typedef CUtlLeanVector<unsigned char> T0BufferMemory;
 typedef bool (CUtlBuffer::*T0BufferOverflowFn)(int);
 CS2ST_PRIVATE_FIELD(kT0BufMemory,  CUtlBuffer, T0BufferMemory, m_Memory);
@@ -71,7 +62,7 @@ namespace
 
 typedef CUtlVector<int> T0IntVector;
 
-/** Allocation counts carry the "external buffer" marker bits above bit 29. */
+// Allocation counts carry the "external buffer" marker bits above bit 29.
 constexpr int kAllocationCountMask = 0x3FFFFFFF;
 
 template <typename T>
@@ -82,15 +73,9 @@ T ReadAt(const void* base, std::size_t offset)
 	return value;
 }
 
-/**
- * Reads a CUtlVector's raw fields and compares them with what its own
- * accessors say. The two views are the same bytes seen through different
- * declarations, so any disagreement means the field offsets the SDK computed
- * are not where the accessors actually read.
- *
- * Fails only on facts the container's own type makes impossible: a size past
- * the allocation, a Base() that is not the pointer field.
- */
+// Compares a CUtlVector's raw fields with its own accessors. Fails only on facts
+// the type makes impossible: a size past the allocation, a Base() that is not
+// the pointer field.
 template <typename SizeTag, typename MemTag, typename PtrTag, typename AllocTag, typename GrowTag,
           typename Vector>
 void CheckVectorRaw(TestContext& context, Vector& vector)
@@ -144,7 +129,7 @@ void CheckVectorRaw(TestContext& context, Vector& vector)
 	}
 }
 
-// Wrappers with no commas in the call, so CS2ST_CALL bodies can use them.
+// Comma-free wrappers so CS2ST_CALL bodies can use them.
 void CheckLocalIntVector(TestContext& context, T0IntVector& vector)
 {
 	CheckVectorRaw<kT0IntVecSize, kT0IntVecMem, kT0IntMemPtr, kT0IntMemAlloc, kT0IntMemGrow>(
@@ -157,7 +142,7 @@ void CheckEngineVector(TestContext& context, CUtlVector<void*>& vector)
 		context, vector);
 }
 
-/** Appends until the vector holds `count` elements; element i is always i * 10. */
+// Element i is always i * 10.
 void FillLocalIntVector(T0IntVector& vector, int count)
 {
 	for (int i = vector.Count(); i < count; ++i)
@@ -184,14 +169,8 @@ bool LocalIntVectorHolds(const T0IntVector& vector, int count)
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool Tier0ContainerSuite::Acquire(TestContext& context)
 {
-	// Nothing here needs an interface except the engine-owned vector row, so a
-	// missing schemasystem degrades that one row and never the suite.
 	schema_ = static_cast<ISchemaSystem*>(
 		context.QueryInterface("schemasystem", SCHEMASYSTEM_INTERFACE_VERSION));
 	context.Note("schemasystem %s (only the engine-owned CUtlVector row uses it)",
@@ -207,10 +186,6 @@ void Tier0ContainerSuite::ExerciseCalls(TestContext& context)
 	ExerciseUtlVector(context);
 	NoteUncoveredContainers(context);
 }
-
-// -----------------------------------------------------------------------------
-//  CUtlString - built by tier0, read by the SDK header
-// -----------------------------------------------------------------------------
 
 void Tier0ContainerSuite::ExerciseUtlString(TestContext& context)
 {
@@ -277,25 +252,19 @@ void Tier0ContainerSuite::ExerciseUtlString(TestContext& context)
 		}
 		if (raw != nullptr)
 		{
-			// Suspect, not Fail: nothing in the SDK says Purge nulls the pointer
-			// rather than pointing it at a shared empty string.
+			// Suspect, not Fail: the SDK does not say Purge nulls the pointer.
 			context.Suspect("Purge() left m_pString non-null");
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  CUtlBuffer - constructed by tier0, state read through the SDK's accessors
-// -----------------------------------------------------------------------------
 
 void Tier0ContainerSuite::ExerciseUtlBuffer(TestContext& context)
 {
 	context.Note("[CUtlBuffer] sizeof %zu; the external-memory constructor runs inside tier0, the "
 	             "accessors below are inline in the header", sizeof(CUtlBuffer));
 
-	// External, read-only memory: the engine builds the object but allocates
-	// nothing, so the destructor has no heap to free (the Windows allocator
-	// split described in UtlVectorGuard.h cannot apply).
+	// External read-only memory: nothing is allocated, so the Windows allocator
+	// split (see UtlVectorGuard.h) cannot apply to the destructor.
 	alignas(8) unsigned char storage[64];
 	std::memset(storage, 0, sizeof(storage));
 
@@ -352,10 +321,8 @@ void Tier0ContainerSuite::ExerciseUtlBuffer(TestContext& context)
 		}
 	});
 
-	// One StructInspector for the one declared class: CUtlBuffer has no base
-	// with data. CUtlLeanVector (m_Memory) and CByteswap (m_Byteswap) are
-	// members, not bases, so they are reported as raw spans here rather than
-	// getting their own section.
+	// CUtlLeanVector (m_Memory) and CByteswap (m_Byteswap) are members, not bases,
+	// so they appear as raw spans.
 	{
 		StructInspector inspect(context, "CUtlBuffer", buffer, sizeof(CUtlBuffer));
 		inspect.Raw   ("m_Memory",  PrivateFieldOffset<kT0BufMemory>(buffer), sizeof(T0BufferMemory));
@@ -375,10 +342,6 @@ void Tier0ContainerSuite::ExerciseUtlBuffer(TestContext& context)
 	buffer->~CUtlBuffer();
 }
 
-// -----------------------------------------------------------------------------
-//  CUtlVector - one engine-owned instance, one local
-// -----------------------------------------------------------------------------
-
 void Tier0ContainerSuite::ExerciseUtlVector(TestContext& context)
 {
 	context.Note("[CUtlVector] sizeof(CUtlVector<int>) %zu, sizeof(CUtlVectorMemory_Growable<int,int>) %zu",
@@ -392,8 +355,7 @@ void Tier0ContainerSuite::ExerciseUtlVector(TestContext& context)
 	else
 	{
 		CS2ST_CALL(context, "CUtlVector<void*> (engine-owned, CSchemaSystem::m_LoadedModules)", {
-			// The cast is the same assumption SchemaSystemSuite makes and checks
-			// with SchemaSystemIsReady(); repeat that check rather than trust it.
+			// The cast is the assumption SchemaSystemSuite makes; verified via SchemaSystemIsReady().
 			CSchemaSystem* concrete = static_cast<CSchemaSystem*>(schema_);
 			if (concrete->m_bSchemaSystemIsReady != schema_->SchemaSystemIsReady())
 			{
@@ -404,8 +366,6 @@ void Tier0ContainerSuite::ExerciseUtlVector(TestContext& context)
 		});
 	}
 
-	// What a vector built here proves is narrower: the SDK header agrees with
-	// itself, and growth through tier0's allocator leaves it consistent.
 	CS2ST_CALL(context, "CUtlVector<int> (local; header self-consistency only)", {
 		T0IntVector numbers;
 		UtlVectorGuard<T0IntVector> guard(numbers);
@@ -419,7 +379,7 @@ void Tier0ContainerSuite::ExerciseUtlVector(TestContext& context)
 		}
 		CheckLocalIntVector(context, numbers);
 
-		// Past the first growth step, so the allocator's grow path runs too.
+		// Past the first growth step so the grow path runs.
 		FillLocalIntVector(numbers, 40);
 		if (!LocalIntVectorHolds(numbers, 40))
 		{
@@ -429,10 +389,6 @@ void Tier0ContainerSuite::ExerciseUtlVector(TestContext& context)
 	});
 }
 
-
-// -----------------------------------------------------------------------------
-//  CBufferString / CBufferStringN - stack buffer, heap growth disabled
-// -----------------------------------------------------------------------------
 
 void Tier0ContainerSuite::ExerciseBufferString(TestContext& context)
 {
@@ -464,9 +420,8 @@ void Tier0ContainerSuite::ExerciseBufferString(TestContext& context)
 		{
 			context.Fail("m_nLength, m_nAllocatedSize and the string union are not consecutive");
 		}
-		// SIZE is the character capacity, not the byte size: the 8 byte union
-		// already sits in the 16 byte base, and CBufferStringN appends
-		// DATA_SIZE (= SIZE - 8) more bytes after it.
+		// SIZE is the character capacity: the 8 byte union already sits in the
+		// 16 byte base, so CBufferStringN appends DATA_SIZE (= SIZE - 8) more.
 		const std::size_t expected_n = sizeof(CBufferString) + CBufferStringN<64>::DATA_SIZE;
 		context.Detail("sizeof(CBufferString)=%zu sizeof(CBufferStringN<64>)=%zu (expected %zu)",
 			sizeof(CBufferString), sizeof(CBufferStringN<64>), expected_n);
@@ -567,9 +522,7 @@ void Tier0ContainerSuite::ExerciseBufferString(TestContext& context)
 		text.Clear();
 	});
 
-	// CBufferString is the only declared class with data here; CBufferStringN
-	// adds m_FixedData, which is the tail of the same allocation and is covered
-	// by AllocatedNum() above.
+	// CBufferStringN's m_FixedData is the tail of the same allocation, covered by AllocatedNum().
 	{
 		const CBufferString& base = text;
 		StructInspector inspect(context, "CBufferString", &base, sizeof(CBufferString));
@@ -580,10 +533,6 @@ void Tier0ContainerSuite::ExerciseBufferString(TestContext& context)
 		inspect.HexDump();
 	}
 }
-// -----------------------------------------------------------------------------
-//  What is deliberately not here
-// -----------------------------------------------------------------------------
-
 void Tier0ContainerSuite::NoteUncoveredContainers(TestContext& context)
 {
 	context.SkipCall("CUtlOrderedMap / CUtlStringMap",

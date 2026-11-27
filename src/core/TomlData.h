@@ -1,22 +1,8 @@
-/**
- * A TOML subset reader for configs/gamedata.toml.
- *
- * Not a TOML implementation. The gamedata file is written by this project,
- * for this project, and uses exactly four constructs: [table.sub.key]
- * headers (the key quoted when it carries characters bare keys cannot, like
- * "Foo::Bar"), `name = "string"`, `name = integer`
- * and `name = negative integer`. Comments run from # to end of line. That is
- * the whole grammar, and keeping it this small is the point: a gamedata file
- * a plugin parses at load time is attack surface, and every TOML feature not
- * parsed is one that cannot misbehave.
- *
- * The reader is strict on purpose. Anything it does not recognise is an error
- * naming the line, so a typo in the file fails the suite loudly at the parse
- * row instead of silently testing one key fewer.
- *
- * No <filesystem>, no exceptions - same constraints as the rest of core/
- * (see FileSystemUtil.h for why).
- */
+// A strict TOML subset reader for configs/gamedata.toml; not a TOML implementation. The grammar
+// is exactly: [table.sub.key] headers (key quoted when it holds characters a bare key cannot,
+// like "Foo::Bar"), `name = "string"`, `name = integer`, `name = negative integer`, and # comments.
+// Anything unrecognised is an error naming the line, so a typo fails loudly instead of testing
+// one key fewer. No <filesystem>, no exceptions (see FileSystemUtil.h).
 
 #ifndef CS2SDKTEST_CORE_TOMLDATA_H_
 #define CS2SDKTEST_CORE_TOMLDATA_H_
@@ -38,7 +24,6 @@ public:
 		bool is_number = false;
 	};
 
-	/** Outcome of Parse; error() says what went wrong when ok is false. */
 	bool ok() const { return ok_; }
 	int error_line() const { return error_line_; }
 	const std::string& error() const { return error_; }

@@ -20,13 +20,7 @@ namespace cs2st
 namespace
 {
 
-/**
- * Slot the read-only queries are aimed at.
- *
- * It need not be occupied. These are all reads, and an empty slot's answer
- * probes the call just as well as a full one's - what is under test is that the
- * call returns at all and returns something of the right shape.
- */
+// Slot the read-only queries are aimed at; it need not be occupied.
 constexpr int kProbeSlot = 0;
 
 /** Number of set bits in a block of memory, read through its raw bytes. */
@@ -59,10 +53,6 @@ const char* TierName(AppSystemTier_t tier)
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool Source2GameClientsSuite::Acquire(TestContext& context)
 {
@@ -101,18 +91,13 @@ void Source2GameClientsSuite::ExerciseCalls(TestContext& context)
 	NoteSideEffectingCalls(context);
 }
 
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
-
 void Source2GameClientsSuite::ExerciseAppSystem(TestContext& context)
 {
 	context.Note("[IAppSystem] base slots - if these are wrong, nothing below means anything");
 
 	CS2ST_CALL(context, "IAppSystem::GetTier", {
 		const AppSystemTier_t tier = clients_->GetTier();
-		// Compared as int: the enum's underlying type may be unsigned, which
-		// would make a "< 0" check on the enum itself vacuously false.
+		// Compared as int: the enum's underlying type may be unsigned.
 		const int tier_value = static_cast<int>(tier);
 		context.Detail("-> %s (%d)", TierName(tier), tier_value);
 		if (tier_value < 0 || tier_value > static_cast<int>(APP_SYSTEM_TIER_OTHER))
@@ -149,8 +134,7 @@ void Source2GameClientsSuite::ExerciseAppSystem(TestContext& context)
 			return;
 		}
 
-		// Capped: walking a garbage pointer until it happens to hit a null is
-		// how a probe turns into a hang instead of a crash.
+		// Capped so a garbage pointer cannot turn into a hang.
 		int count = 0;
 		while (count < 64 && deps[count].m_pModuleName != nullptr)
 		{
@@ -174,23 +158,12 @@ void Source2GameClientsSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down game DLL interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  The genuine queries
-//
-//  Everything in this interface that asks rather than tells. There are not many
-//  - it is an interface the engine calls into the game through - but they are
-//  the only part that can be exercised without inventing a player event.
-// -----------------------------------------------------------------------------
-
 void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 {
 	context.Note("[ISource2GameClients] player queries (slot %d)", kProbeSlot);
 
-	// Only for maxClients, so that a probe slot can be known to be in range -
-	// handing the game an out-of-range slot crashes for a reason that says
-	// nothing about the SDK. It is fetched here rather than in Acquire so that
-	// the engine call runs inside the fault guard: an unguarded one in Acquire
-	// would take the server down with no line in the log.
+	// Only for maxClients: an out-of-range slot crashes the game for reasons unrelated to the SDK.
+	// Fetched here rather than in Acquire so the engine call runs inside the fault guard.
 	CS2ST_CALL(context, "IVEngineServer2::GetServerGlobals (for maxClients)", {
 		IVEngineServer2* engine = static_cast<IVEngineServer2*>(
 			context.QueryInterface("engine2", INTERFACEVERSION_VENGINESERVER));
@@ -220,8 +193,6 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 
 	const CPlayerSlot slot(kProbeSlot);
 
-	// Whether the slot is occupied decides how the rest should read, so it goes
-	// first and its answer is carried into the notes below.
 	bool occupied = false;
 
 	CS2ST_CALL(context, "ISource2GameClients::IsPlayerSlotOccupied", {
@@ -234,9 +205,7 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 		context.Detail("-> %s", alive ? "true" : "false");
 		if (alive && !occupied)
 		{
-			// Not a crash and not obviously wrong-looking, which is exactly why
-			// it is worth asserting: an empty slot holding a live player is the
-			// signature of two queries that no longer index the same thing.
+			// Two queries disagreeing on the slot would show up here.
 			context.Fail("slot %d is unoccupied but reports a live player", kProbeSlot);
 		}
 	});
@@ -246,9 +215,7 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2GameClients::GetPlayerTickBase", {
-		// uint32 since the 2026-10 SDK; the old int return made a negative
-		// tick base a Fail, but an unsigned one cannot be negative - so the
-		// row now records, and the tickcount beside it stays the oracle.
+		// Unsigned, so only recorded; the tickcount beside it stays the oracle.
 		const uint32 tick_base = clients_->GetPlayerTickBase(slot);
 		context.Detail("-> %u (tickcount %d)", tick_base, globals_->tickcount);
 	});
@@ -258,17 +225,13 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2GameClients::ClientEarPosition", {
-		// Seeded with a value the game would have to overwrite, so "did not
-		// touch it" is distinguishable from "wrote a zero".
+		// Seeded so "did not touch it" differs from "wrote a zero".
 		Vector ear(-31337.0f, -31337.0f, -31337.0f);
 		clients_->ClientEarPosition(slot, &ear);
 		context.Detail("-> (%.2f, %.2f, %.2f)",
 			static_cast<double>(ear.x), static_cast<double>(ear.y),
 			static_cast<double>(ear.z));
 
-		// A float has 2^32 bit patterns and only some of them are usable
-		// coordinates - the same reasoning StructInspector applies to struct
-		// fields, borrowed here because an out parameter has the same property.
 		if (std::isnan(ear.x) || std::isnan(ear.y) || std::isnan(ear.z)
 			|| std::isinf(ear.x) || std::isinf(ear.y) || std::isinf(ear.z))
 		{
@@ -277,8 +240,6 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2GameClients::GetPlayerHltvDelay", {
-		// int seconds since the 2026-10 SDK (was float); the replay entity
-		// out-parameter is unchanged, so the row keeps both halves.
 		CEntityIndex replay_entity(-1);
 		const int delay = clients_->GetPlayerHltvDelay(slot, replay_entity);
 		context.Detail("-> %d s, replay entity %d", delay, replay_entity.Get());
@@ -289,12 +250,7 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2GameClients::GetBugReportInfo", {
-		// Heap allocation disabled: a fault mid-call skips every destructor
-		// between there and the guard, and a stack-only buffer cannot leak.
-		//
-		// This is also the cheapest cross-module CBufferString test there is -
-		// we construct the object, the game DLL fills it, and tier0 owns the
-		// growing. Three modules have to agree on the layout for it to work.
+		// Heap allocation disabled: a fault mid-call skips destructors, and a stack-only buffer cannot leak.
 		CBufferStringN<512> report(false);
 		clients_->GetBugReportInfo(report);
 		context.Detail("-> %d/%d bytes: \"%.200s\"",
@@ -305,10 +261,7 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 		}
 	});
 
-	// Everything below is a notification or a writer. Aimed at a slot nobody is
-	// in, the game has no player to act on, so each call exercises the real entry
-	// point and its guard clauses without fabricating a player event. An occupied
-	// slot gets none of it.
+	// Notifications and writers run only against an empty slot, so no player is acted on.
 	if (occupied)
 	{
 		context.SkipCall("ISource2GameClients::<empty-slot calls>",
@@ -318,10 +271,6 @@ void Source2GameClientsSuite::ExercisePlayerQueries(TestContext& context)
 	ExerciseEmptySlot(context, slot);
 	ExerciseMessageCalls(context, slot);
 }
-
-// -----------------------------------------------------------------------------
-//  Notifications and writers, aimed at an empty slot
-// -----------------------------------------------------------------------------
 
 void Source2GameClientsSuite::ExerciseEmptySlot(TestContext& context, CPlayerSlot slot)
 {
@@ -363,8 +312,7 @@ void Source2GameClientsSuite::ExerciseEmptySlot(TestContext& context, CPlayerSlo
 	});
 
 	CS2ST_CALL(context, "ISource2GameClients::GetPlayerCommandStatus", {
-		// Filled with a pattern the game would have to overwrite, as ClientEarPosition
-		// does, so "left alone" differs from "wrote zeroes".
+		// Pattern-filled so "left alone" differs from "wrote zeroes".
 		PlayerCommandStatus_t status;
 		std::memset(static_cast<void*>(&status), 0xCD, sizeof(status));
 		clients_->GetPlayerCommandStatus(slot, &status);
@@ -381,8 +329,7 @@ void Source2GameClientsSuite::ExerciseEmptySlot(TestContext& context, CPlayerSlo
 			status.m_nDiscardedCommandTicks, untouched, sizeof(status));
 	});
 
-	// The slot's own userinfo handle handed back unchanged: the write is the
-	// identity, and the engine side has already answered what it holds.
+	// The slot's own userinfo handle handed back unchanged, so the write is the identity.
 	if (engine_ == nullptr)
 	{
 		context.UnavailableCall("ISource2GameClients::ClientSetConVarUserInfoSet",
@@ -399,8 +346,7 @@ void Source2GameClientsSuite::ExerciseEmptySlot(TestContext& context, CPlayerSlo
 	}
 
 	CS2ST_CALL(context, "ISource2GameClients::ClientDiagnostic", {
-		// A local message, never handed over: the game only reads it, and an empty
-		// slot has no client to attribute it to.
+		// A local message; the game only reads it.
 		CCLCMsg_Diagnostic diagnostic;
 		clients_->ClientDiagnostic(slot, &diagnostic);
 		context.Detail("returned for the empty slot (empty message)");
@@ -416,9 +362,7 @@ void Source2GameClientsSuite::ExerciseEmptySlot(TestContext& context, CPlayerSlo
 		}
 	});
 
-	// Late on purpose: it announces a departure, so the calls above have already
-	// seen the slot as it was. Only safe because the slot is provably empty - on
-	// an occupied one this would drop a real player.
+	// Last on purpose, and only safe because the slot is empty: on an occupied one it drops a real player.
 	CS2ST_CALL(context, "ISource2GameClients::ClientDisconnect", {
 		clients_->ClientDisconnect(slot, NETWORK_DISCONNECT_INVALID, "", 0, "");
 		context.Detail("returned for the empty slot (no name, xuid 0)");
@@ -430,14 +374,6 @@ void Source2GameClientsSuite::ExerciseEmptySlot(TestContext& context, CPlayerSlo
 		context.Detail("-> %s for the empty slot", kick ? "true" : "false");
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Calls that need a CNetMessage
-//
-//  The messages come from the engine's own allocator, through INetworkMessages,
-//  and go back to it afterwards: CNetMessagePB is a stub over the engine's class
-//  (see NetworkMessagesSuite) and cannot be constructed here.
-// -----------------------------------------------------------------------------
 
 void Source2GameClientsSuite::ExerciseMessageCalls(TestContext& context, CPlayerSlot slot)
 {
@@ -456,8 +392,6 @@ void Source2GameClientsSuite::ExerciseMessageCalls(TestContext& context, CPlayer
 		return;
 	}
 
-	// The registry entry is the NetMessageInfo_t itself now; the two calls
-	// below that want a descriptor take it as it comes.
 	NetMessageInfo_t* info = nullptr;
 	CNetMessage* allocated = nullptr;
 	CS2ST_CALL(context, "NetMessageInfo_t::AllocateMessage (CCLCMsg_Move)", {
@@ -484,8 +418,7 @@ void Source2GameClientsSuite::ExerciseMessageCalls(TestContext& context, CPlayer
 	}
 
 	CS2ST_CALL(context, "ISource2GameClients::ProcessUsercmds", {
-		// An empty CCLCMsg_Move for an empty slot: no usercmds to decode, so the
-		// call can only exercise the guard in front of them.
+		// Empty CCLCMsg_Move: no usercmds to decode.
 		const CNetMessagePB<CCLCMsg_Move>* move = allocated->ToPB<CCLCMsg_Move>();
 		clients_->ProcessUsercmds(slot, *move, false);
 		context.Detail("returned for the empty slot (empty CCLCMsg_Move, not paused)");
@@ -506,33 +439,25 @@ void Source2GameClientsSuite::ExerciseMessageCalls(TestContext& context, CPlayer
 	});
 
 	CS2ST_CALL(context, "CNetMessage::~CNetMessage (CCLCMsg_Move)", {
-		// DeallocateNetMessageAbstract is gone from the SDK; the virtual
-		// destructor frees through the engine's own allocator.
+		// The virtual destructor frees through the engine's allocator.
 		void* freed = static_cast<void*>(allocated);
 		delete allocated;
 		context.Detail("-> deleted %p", freed);
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  HLTV
-// -----------------------------------------------------------------------------
-
 void Source2GameClientsSuite::ExerciseHltv(TestContext& context)
 {
 	context.Note("[ISource2GameClients] HLTV");
 
 	CS2ST_CALL(context, "ISource2GameClients::GetHLTVDirector", {
-		// Null is the ordinary answer with tv_enable off. What is being
-		// recorded is that the slot is still a nullary getter returning a
-		// pointer, which a shifted vtable would not be.
+		// Null is the ordinary answer with tv_enable off.
 		IHLTVDirector* director = clients_->GetHLTVDirector();
 		context.Detail("-> %p%s", static_cast<void*>(director),
 			director == nullptr ? " (no HLTV server running)" : "");
 	});
 
-	// Admission and password checks are questions, not actions: asked about an
-	// invalid SteamID they answer from the rules alone and admit nobody.
+	// Asked about an invalid SteamID, these admit nobody.
 	CS2ST_CALL(context, "ISource2GameClients::CanHLTVClientConnect", {
 		int reject_reason = 0;
 		const CSteamID steam_id;
@@ -558,8 +483,7 @@ void Source2GameClientsSuite::ExerciseHltv(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2GameClients::ValidateConfigCommands", {
-		// Validation only: the string is checked, not run. One benign command and
-		// one empty config, so the two answers can be compared.
+		// Validation only: the string is checked, not run.
 		CBufferStringN<256> errors_benign(false);
 		CBufferStringN<256> errors_empty(false);
 		const bool benign = clients_->ValidateConfigCommands(
@@ -583,15 +507,6 @@ void Source2GameClientsSuite::ExerciseHltv(TestContext& context)
 		"broadcasts a status message to every HLTV client");
 }
 
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-//
-//  The connection-lifecycle notifications that would create state - a
-//  controller, a connection record - which nothing here could tear down again.
-//  They are listed: a reader has to be able to tell "checked, fine" from
-//  "nobody looked", and a missing line says neither.
-// -----------------------------------------------------------------------------
-
 void Source2GameClientsSuite::NoteSideEffectingCalls(TestContext& context)
 {
 	context.Note("[ISource2GameClients] not called - would create player state "
@@ -614,9 +529,6 @@ void Source2GameClientsSuite::NoteSideEffectingCalls(TestContext& context)
 	context.SkipCall("ISource2GameClients::ClientFullyConnect (engine side)",
 		"ISource2ServerConfig::OnClientFullyConnect is the paired call and "
 		"belongs to that suite");
-
-	// Everything else in the interface is called, on an empty slot, in
-	// ExerciseEmptySlot / ExerciseMessageCalls / ExerciseHltv.
 }
 
 } // namespace cs2st

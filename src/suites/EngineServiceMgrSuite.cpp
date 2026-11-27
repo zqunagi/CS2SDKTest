@@ -63,15 +63,9 @@ const char* Str(const char* text)
 	return text != nullptr ? text : "(null)";
 }
 
-// Names the engine's services are known to register under. The registry cannot
-// be enumerated, so this list is the probe; a name missing from the answer, or
-// a service missing from this list, is exactly what the log is for. Recorded,
-// never judged.
-//
-// The first thirteen are the exact strings the engine's "simple" loop passes to
-// ILoopType::AddEngineService in the 2026-10 Linux engine2 (suffixes and all:
-// "_001", "V001" and "001" are not interchangeable). The rest are guesses at
-// the network services, whose registered names are not known.
+// The registry cannot be enumerated, so this list is the probe; recorded, never judged. The first thirteen are the
+// exact strings the engine's "simple" loop passes to ILoopType::AddEngineService in the 2026-10 Linux engine2 (suffixes
+// matter: "_001", "V001" and "001" are not interchangeable). The rest are guesses at the network services.
 const char* const kProbeServiceNames[] = {
 	"GameResourceServiceServerV001",
 	"InputService_001",
@@ -91,15 +85,8 @@ const char* const kProbeServiceNames[] = {
 	"NetworkService_001",
 };
 
-/**
- * FindService for one name, as its own guarded row. The name goes into the row
- * label so a diff shows which names were found; the label is built outside
- * the macro because CS2ST_CALL is a two-argument macro and a call with commas
- * in its target argument would split before the compiler saw it.
- *
- * A found service is asked for its own name, which the registry keys on:
- * disagreement means the registry holds something else under that name.
- */
+// FindService for one name, as its own guarded row; the label is built outside the macro and carries the name so a
+// diff shows which were found. A found service is asked for its own name, which the registry keys on.
 void ProbeService(TestContext& context, IEngineServiceMgr* manager, const char* name)
 {
 	char label[160];
@@ -130,10 +117,6 @@ void ProbeService(TestContext& context, IEngineServiceMgr* manager, const char* 
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool EngineServiceMgrSuite::Acquire(TestContext& context)
 {
@@ -171,10 +154,6 @@ void EngineServiceMgrSuite::ExerciseCalls(TestContext& context)
 	ExerciseTailSlots(context);
 	NoteSideEffectingCalls(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
 
 void EngineServiceMgrSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -246,10 +225,6 @@ void EngineServiceMgrSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Shutdown", "would shut the engine down");
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
-
-// -----------------------------------------------------------------------------
-//  The active loop
-// -----------------------------------------------------------------------------
 
 void EngineServiceMgrSuite::ExerciseLoop(TestContext& context)
 {
@@ -352,10 +327,6 @@ void EngineServiceMgrSuite::InspectActiveLoop(TestContext& context)
 	inspect.HexDump(0);
 }
 
-// -----------------------------------------------------------------------------
-//  The service registry
-// -----------------------------------------------------------------------------
-
 void EngineServiceMgrSuite::ExerciseServices(TestContext& context)
 {
 	context.Note("[IEngineServiceMgr] service registry - probed by name, the registry has no enumeration");
@@ -380,10 +351,6 @@ void EngineServiceMgrSuite::ExerciseServices(TestContext& context)
 			Str(manager_->LookupLocalizationToken("#CS2SDKTest_NoSuchToken")));
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Addons
-// -----------------------------------------------------------------------------
 
 void EngineServiceMgrSuite::ExerciseAddons(TestContext& context)
 {
@@ -479,10 +446,7 @@ void EngineServiceMgrSuite::ExerciseAddons(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Window / swap chain / device - client machinery. A dedicated server answers
-//  with null or zero; both are recorded.
-// -----------------------------------------------------------------------------
+// Client machinery: a dedicated server answers with null or zero; both are recorded.
 
 void EngineServiceMgrSuite::ExerciseEngineWindow(TestContext& context)
 {
@@ -530,10 +494,6 @@ void EngineServiceMgrSuite::ExerciseEngineWindow(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  The remaining read-only slots
-// -----------------------------------------------------------------------------
-
 void EngineServiceMgrSuite::ExerciseTailSlots(TestContext& context)
 {
 	context.Note("[IEngineServiceMgr] remaining slots");
@@ -575,10 +535,6 @@ void EngineServiceMgrSuite::ExerciseTailSlots(TestContext& context)
 		context.Detail("-> \"%s\"", Str(manager_->GetFrameTimeAmnesty(true)));
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Everything that registers, starts, stops or changes something
-// -----------------------------------------------------------------------------
 
 void EngineServiceMgrSuite::NoteSideEffectingCalls(TestContext& context)
 {

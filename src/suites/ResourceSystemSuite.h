@@ -25,7 +25,6 @@ public:
 	void ExerciseCalls(TestContext& context) override;
 
 private:
-	// IResourceSystem
 	void ExerciseTypes(TestContext& context);
 	void ExerciseEnumeration(TestContext& context);
 	void ExerciseHandles(TestContext& context);
@@ -33,7 +32,6 @@ private:
 	void ExerciseResourceSkips(TestContext& context);
 	void InspectBinding(TestContext& context);
 
-	// IGameResourceService
 	void ExerciseServiceBase(TestContext& context);
 	void ExerciseManifestRoundTrip(TestContext& context);
 	void ExerciseServiceSkips(TestContext& context);

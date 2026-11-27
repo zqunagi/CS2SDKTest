@@ -22,10 +22,8 @@
 #include "core/Log.h"
 #include "testkit/PrivateField.h"
 
-// The one private member this suite reads directly. CUtlString's Get() folds
-// null and empty together (both render as ""); reading m_pString itself is
-// the only way to tell "the callee did not write" from "the callee wrote an
-// empty list" - two different facts about the same out-parameter.
+// CUtlString::Get() folds null and empty together; m_pString distinguishes
+// "callee did not write" from "callee wrote an empty list".
 CS2ST_PRIVATE_FIELD(kUtlStringM_pString, CUtlString, char*, m_pString);
 
 namespace cs2st
@@ -58,25 +56,12 @@ const char* LoopModeName(HostStateLoopModeType_t mode)
 	}
 }
 
-/**
- * GetHostStateLoopModeInfo for one loop mode, as its own guarded row. The mode
- * goes into the row label as well as the detail: three rows sharing one label
- * would be indistinguishable in a diff, and which mode was being asked is the
- * one fact that separates them.
- *
- * The out-parameters get real destinations, declared inside the guarded body:
- * a callee that writes them writes to our stack, and one that reads them
- * finds zeros rather than a sentinel we invented. A fake pointer here would
- * make any crash in the row ours rather than the callee's - the opposite of
- * what a probe is for.
- */
+// The out-parameters are real objects inside the guarded body, not fake pointers,
+// so a crash in the row is attributable to the callee.
 void ProbeLoopMode(TestContext& context, ISource2ServerConfig* config,
                    HostStateLoopModeType_t mode)
 {
-	// Built outside the macro argument: CS2ST_CALL is a two-argument macro, so
-	// a function call inside the target string's argument list would split on
-	// its comma before the compiler ever saw the format string. check-macro-
-	// commas.sh exists for exactly this shape.
+	// Built outside the macro argument: a comma in a CS2ST_CALL target splits the macro arguments.
 	char label[96];
 	std::snprintf(label, sizeof(label),
 		"ISource2ServerConfig::GetHostStateLoopModeInfo [%s]", LoopModeName(mode));
@@ -129,10 +114,6 @@ bool ReadConVarString(TestContext& context, const char* name, CBufferStringN<256
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool ServerConfigSuite::Acquire(TestContext& context)
 {
 	config_ = static_cast<ISource2ServerConfig*>(
@@ -167,18 +148,13 @@ void ServerConfigSuite::ExerciseCalls(TestContext& context)
 	NoteSideEffectingCalls(context);
 }
 
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
-
 void ServerConfigSuite::ExerciseAppSystem(TestContext& context)
 {
 	context.Note("[IAppSystem] base slots - if these are wrong, nothing below means anything");
 
 	CS2ST_CALL(context, "IAppSystem::GetTier", {
 		const AppSystemTier_t tier = config_->GetTier();
-		// Compared as int: the enum's underlying type may be unsigned, which
-		// would make a "< 0" check on the enum itself vacuously false.
+		// Compared as int: the enum's underlying type may be unsigned.
 		const int tier_value = static_cast<int>(tier);
 		context.Detail("-> %s (%d)", TierName(tier), tier_value);
 		if (tier_value < 0 || tier_value > static_cast<int>(APP_SYSTEM_TIER_OTHER))
@@ -215,8 +191,7 @@ void ServerConfigSuite::ExerciseAppSystem(TestContext& context)
 			return;
 		}
 
-		// Capped: walking a garbage pointer until it happens to hit a null is
-		// how a probe turns into a hang instead of a crash.
+		// Capped so a garbage pointer cannot turn into a hang.
 		int count = 0;
 		while (count < 64 && deps[count].m_pModuleName != nullptr)
 		{
@@ -236,9 +211,8 @@ void ServerConfigSuite::ExerciseAppSystem(TestContext& context)
 		void* self = config_->QueryInterface(INTERFACEVERSION_SERVERCONFIG);
 		context.Detail("-> %p%s", self,
 			(self == static_cast<void*>(config_)) ? " (itself)" : "");
-		// Recorded, not judged: this slot is the AppSystem-internal lookup, not
-		// the CreateInterface one. Observed to return null for its own version
-		// string on the server config, and the SDK promises nothing either way.
+		// Recorded, not judged: this is the AppSystem-internal lookup, not the
+		// CreateInterface one; observed to return null for its own version string here.
 	});
 
 	CS2ST_CALL(context, "IAppSystem::QueryInterface (unknown name)", {
@@ -258,16 +232,6 @@ void ServerConfigSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down game DLL interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  The config queries
-//
-//  The split is the same one every suite here draws: type-level contracts are
-//  judged (a tick interval is a finite positive subsecond float; a player
-//  limit is a count inside [1, ABSOLUTE_PLAYER_LIMIT]), semantic guesses are
-//  not (which bool the game DLL returns for "allow takeover of bots" is the
-//  game's policy, and the SDK attaches no contract to it).
-// -----------------------------------------------------------------------------
-
 void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 {
 	context.Note("[ISource2ServerConfig] the startup questions; the tick interval "
@@ -278,24 +242,19 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 		context.Detail("-> \"%s\"", description != nullptr ? description : "(null)");
 		if (description == nullptr)
 		{
-			// Not Fail: the SDK only promises "a string describing the .dll",
-			// and an empty-at-startup description is the engine's business,
-			// not a broken declaration. Null is still worth a row of its own.
+			// Not Fail: the SDK only promises "a string describing the .dll".
 			context.Suspect("no game description; the browser list shows one");
 		}
 	});
 
 	CS2ST_CALL(context, "ISource2ServerConfig::GetNetworkVersion", {
-		// No second source for this number exists in the SDK, so it is
-		// recorded rather than judged. A change in it after an update is the
-		// row doing its job.
+		// No second source for this number in the SDK: recorded, not judged.
 		const int version = config_->GetNetworkVersion();
 		context.Detail("-> %d", version);
 	});
 
 	CS2ST_CALL(context, "ISource2ServerConfig::GetPlayerLimits", {
-		// Seeded so "did not write" is distinguishable from "wrote a zero":
-		// counts have exactly one out-of-domain value, and it is negative.
+		// Seeded negative so "did not write" differs from "wrote a zero".
 		int min_players = -31337;
 		int max_players = -31337;
 		int default_max = -31337;
@@ -324,8 +283,7 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 		}
 		else
 		{
-			// The SDK calls min "lower bound for same", so min <= max is part of
-			// the declaration; where the default sits is the game's policy.
+			// The SDK calls min "lower bound for same", so min <= max is part of the declaration.
 			if (min_players > max_players)
 			{
 				context.Fail("minplayers %d is above maxplayers %d; it is declared as "
@@ -338,9 +296,7 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 			}
 		}
 
-		// Second call, same answer: a getter of static configuration has no
-		// reason to differ between calls, and a changed value means an
-		// out-parameter was read from uninitialised stack.
+		// A static-configuration getter must repeat; a change means an out-parameter was uninitialised.
 		int min2 = -31337;
 		int max2 = -31337;
 		int def2 = -31337;
@@ -358,9 +314,7 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 	CS2ST_CALL(context, "ISource2ServerConfig::GetMaxSplitscreenPlayers", {
 		const int splits = config_->GetMaxSplitscreenPlayers();
 		context.Detail("-> %d", splits);
-		// [1, ABSOLUTE_PLAYER_LIMIT] is the type-level envelope for any player
-		// count; 1 == "no splits", which the SDK documents as the expected
-		// value on CS2. Exact value is policy, not judged.
+		// 1 == "no splits", which the SDK documents as the expected value on CS2.
 		if (splits < 1 || splits > ABSOLUTE_PLAYER_LIMIT)
 		{
 			context.Fail("a splitscreen slot count outside [1, %d] is not a count",
@@ -370,8 +324,7 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 
 	CS2ST_CALL(context, "ISource2ServerConfig::GetMaxHumanPlayers", {
 		const int humans = config_->GetMaxHumanPlayers();
-		// The SDK documents -1 as "can't determine or don't care" - the one
-		// sentinel this interface has, which makes it part of the contract.
+		// The SDK documents -1 as "can't determine or don't care".
 		context.Detail("-> %d%s", humans, humans == -1 ? " (can't determine)" : "");
 		if (humans != -1 && (humans < 1 || humans > ABSOLUTE_PLAYER_LIMIT))
 		{
@@ -380,9 +333,8 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 		}
 		else if (humans != -1)
 		{
-			// Second path: GetPlayerLimits' maxplayers. Human slots beyond the
-			// total slot count would be a contradiction, but the SDK does not
-			// say the two come from one source, so this is Suspect.
+			// Second path: GetPlayerLimits' maxplayers. The SDK does not say the two share a
+			// source, so a contradiction is Suspect.
 			int min_players = 0;
 			int max_players = 0;
 			int default_max = 0;
@@ -401,10 +353,7 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 			config_->ShouldNotifyLocalClientConnectionStateChanges() ? "true" : "false");
 	});
 
-	// One row per loop mode rather than one row looping over all three: a
-	// fault mid-loop abandons the remaining iterations with no row for them,
-	// and which mode was being asked when something went wrong is exactly the
-	// attribution a guarded call exists to provide.
+	// One row per mode: a fault mid-loop would abandon the remaining iterations without rows.
 	ProbeLoopMode(context, config_, HOST_STATE_LOOP_MODE_IDLE);
 	ProbeLoopMode(context, config_, HOST_STATE_LOOP_MODE_GAME);
 	ProbeLoopMode(context, config_, HOST_STATE_LOOP_MODE_SOURCETV_RELAY);
@@ -412,18 +361,11 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 	CS2ST_CALL(context, "ISource2ServerConfig::GetConVarPrefixesToResetToDefaults", {
 		CUtlString prefixes;
 		config_->GetConVarPrefixesToResetToDefaults(prefixes);
-		// CUtlString::Get() folds "never written" (m_pString null) and "wrote
-		// an empty list" (m_pString -> "") into the same "" - and they are
-		// different facts: the second means the callee ran and had nothing to
-		// say, the first that this row probably did not reach it. Reading the
-		// pointer itself through the SDK's own declaration keeps them apart,
-		// the same trick ConVarSuite uses on ConVarData's private members.
+		// Raw m_pString: null means never written, "" means the callee ran with nothing to say.
 		const std::size_t m_pString_offset =
 			PrivateFieldOffset<kUtlStringM_pString>(&prefixes);
 		if (m_pString_offset == static_cast<std::size_t>(-1))
 		{
-			// Only possible if the explicit instantiation went missing; the
-			// comparison below needs the raw pointer, so say so and stop.
 			context.Detail("-> \"%s\" (m_pString unreachable: field not captured)",
 				prefixes.Get());
 			return;
@@ -437,22 +379,15 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 			raw == nullptr ? "not written" : "written");
 		if (raw == nullptr)
 		{
-			// Not Fail: the SDK promises nothing about the garbage value, and the
-			// engine may honestly have no prefixes to reset. But "returned
-			// without writing" and "wrote an empty list" deserve different
-			// colours, and only the pointer can tell them apart.
+			// Not Fail: the SDK promises nothing about the value, and the engine may have no prefixes.
 			context.Suspect("the out-parameter was not written; an empty reset "
 			                "list would have been a written empty string");
 		}
 	});
 
 	CS2ST_CALL(context, "ISource2ServerConfig::AllowDedicatedServers", {
-		// A method with a consequence for plugin loaders: Metamod's loader
-		// intercepts this very interface's Connect() and consults this method
-		// (TEST_TARGETS.md item 11's whole reason for existing). On a
-		// dedicated server there is exactly one right answer for the public
-		// universe, and we know which world we are in - this library runs on
-		// one, or the sweep would not be running under these conditions.
+		// Metamod's loader intercepts this interface's Connect() and consults this method;
+		// on a dedicated server the public universe must be allowed.
 		const bool allowed = config_->AllowDedicatedServers(k_EUniversePublic);
 		context.Detail("-> %s for k_EUniversePublic", allowed ? "true" : "false");
 		if (!allowed)
@@ -462,9 +397,7 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 		}
 	});
 
-	// Pure queries, so each universe gets a row: which universes a build
-	// accepts is policy and recorded, not judged. A row that disagrees with a
-	// previous log is the signal after an update.
+	// Which universes a build accepts is policy: recorded, not judged.
 	CS2ST_CALL(context, "ISource2ServerConfig::AllowDedicatedServers [k_EUniverseBeta]", {
 		context.Detail("-> %s", config_->AllowDedicatedServers(k_EUniverseBeta) ? "true" : "false");
 	});
@@ -479,28 +412,6 @@ void ServerConfigSuite::ExerciseConfigQueries(TestContext& context)
 		context.Detail("-> %s", config_->AllowSaveRestore() ? "true" : "false");
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  The tail slots (22-27) and the factory slot (28)
-//
-//  Slots 23/24 carry names in the SDK since PR #430 (IsCommandQueueEnabled /
-//  GetCommandQueueDilationPercentage), reversing evidence from this repo's own
-//  notes: the implementations read the cq_enable / cq_dilation_percentage
-//  convars through holders near unk_29B3800 / unk_29B37F0, and the runtime
-//  probe agreed (true / 5.0 = the convar defaults). The rest stay unnamed -
-//  their implementations are byte-identical mov eax,1 stubs whose identity
-//  would have to come from engine-side call sites, which is out of this
-//  suite's reach. Each row records the value so a future build repurposing a
-//  slot shows up as a diff rather than a silent shift.
-//
-//  Slot 28 is the ensure-and-register hook: resolve GameEventSystem via the
-//  caller's factory on first call (cached in a libserver.so global, ~200
-//  readers), then register this DLL's game events (the sub_1779D60 tail).
-//  The interface pointer never leaves the DLL - the runtime probe got 0x1
-//  back, a bool success code. The declaration takes the caller's
-//  CreateInterfaceFn; calling it re-runs the registration walk only
-//  (idempotent, observed harmless with a warm cache), so it is probed for real.
-// -----------------------------------------------------------------------------
 
 void ServerConfigSuite::ExerciseTailSlots(TestContext& context)
 {
@@ -531,10 +442,11 @@ void ServerConfigSuite::ExerciseTailSlots(TestContext& context)
 		}
 	});
 
-	// The one float in the tail. A wrong slot mapping here reads a stale XMM0
-	// (the "clean 0.0" from the reversing notes), so the raw bits go into the
-	// detail line too: a plausible float with bits 0x00000000 means the callee
-	// never touched XMM0. 5.0 is cq_dilation_percentage's default.
+	// Slots 23/24 (command queue): the implementations read cq_enable / cq_dilation_percentage
+	// through holders near unk_29B3800 / unk_29B37F0; the probe returned the convar defaults
+	// (true / 5.0). The other tail slots are byte-identical mov eax,1 stubs.
+	// A wrong slot mapping reads a stale XMM0, so the raw bits go into the detail:
+	// 0x00000000 means the callee never touched XMM0.
 	CS2ST_CALL(context, "ISource2ServerConfig::GetCommandQueueDilationPercentage [slot 24, float]", {
 		const float value = config_->GetCommandQueueDilationPercentage();
 		unsigned int bits = 0;
@@ -559,8 +471,6 @@ void ServerConfigSuite::ExerciseTailSlots(TestContext& context)
 		}
 	});
 
-	// Slots 25-27 were unk201-203 until the 2026-10 SDK named them. The row
-	// labels keep no memory of that; a diff against an old log shows renames.
 	CS2ST_CALL(context, "ISource2ServerConfig::ShouldMapCommandChangeLevel [slot 25, bool]", {
 		context.Detail("-> %s", config_->ShouldMapCommandChangeLevel() ? "true" : "false");
 	});
@@ -573,10 +483,9 @@ void ServerConfigSuite::ExerciseTailSlots(TestContext& context)
 		context.Detail("-> %s", config_->Uses64TickInterval() ? "true" : "false");
 	});
 
-	// Real call with the engine2 module's own factory - the one the engine
-	// passes the game DLL at startup. Observed idempotent with a warm cache
-	// (re-registers the game events only), so the cost is a repeated
-	// registration walk, which later suites do not depend on.
+	// Slot 28 resolves GameEventSystem through the caller's factory (cached in a libserver.so
+	// global), then registers this DLL's game events (sub_1779D60 tail); the probe returned 0x1.
+	// Observed idempotent with a warm cache; called with engine2's own factory.
 	const Module& engine_module = context.GetModule("engine2");
 	if (!engine_module.IsValid() || engine_module.factory() == nullptr)
 	{
@@ -599,10 +508,6 @@ void ServerConfigSuite::ExerciseTailSlots(TestContext& context)
 		});
 	}
 }
-
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-// -----------------------------------------------------------------------------
 
 void ServerConfigSuite::NoteSideEffectingCalls(TestContext& context)
 {

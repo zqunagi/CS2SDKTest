@@ -14,8 +14,7 @@ ScopedRunLog::ScopedRunLog(const char* prefix)
 {
 	if (!SessionLogPath().empty())
 	{
-		// A session log is already open; write into that instead of
-		// interrupting it, and leave it open afterwards.
+		// A session log is already open: write into it and leave it open.
 		return;
 	}
 

@@ -24,7 +24,6 @@ namespace cs2st
 namespace
 {
 
-// Bounds for everything the engine counts.
 constexpr int kMaxListed = 8;
 
 // The SDK documents array counts of 100000 and more as invalid.
@@ -46,7 +45,6 @@ const char* Str(const char* text)
 	return text != nullptr ? text : "<null>";
 }
 
-// One packed path through the packer, formatted for the log.
 void DescribePath(TestContext& context, const CFieldPath& path)
 {
 	char text[96];
@@ -62,10 +60,6 @@ void DescribePath(TestContext& context, const CFieldPath& path)
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool SerializedEntitiesSuite::Acquire(TestContext& context)
 {
@@ -117,10 +111,6 @@ void SerializedEntitiesSuite::ExerciseCalls(TestContext& context)
 
 	NoteSkippedCalls(context);
 }
-
-// -----------------------------------------------------------------------------
-//  CFieldPathPacker
-// -----------------------------------------------------------------------------
 
 void SerializedEntitiesSuite::ExercisePacker(TestContext& context)
 {
@@ -246,10 +236,6 @@ void SerializedEntitiesSuite::ExercisePacker(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Array count validation
-// -----------------------------------------------------------------------------
-
 void SerializedEntitiesSuite::ExerciseCounts(TestContext& context)
 {
 	context.Note("[ISerializedEntities] array count validation (documented bound: %u)",
@@ -291,14 +277,6 @@ void SerializedEntitiesSuite::ExerciseCounts(TestContext& context)
 		context.Detail("-> returned");
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Finding a real CSerializedEntity
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-//  Layouts
-// -----------------------------------------------------------------------------
 
 void SerializedEntitiesSuite::InspectEntity(TestContext& context, const CSerializedEntity* entity)
 {
@@ -399,10 +377,6 @@ void SerializedEntitiesSuite::InspectEntity(TestContext& context, const CSeriali
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Calls that need a real entity
-// -----------------------------------------------------------------------------
 
 void SerializedEntitiesSuite::ExerciseOnEntity(TestContext& context, const CSerializedEntity* entity)
 {
@@ -551,8 +525,6 @@ void SerializedEntitiesSuite::ExerciseOnEntity(TestContext& context, const CSeri
 		entities_->FreeSerializedEntityBlob(blob);
 	});
 
-	// ---- metadata, against the entries read straight out of the list --------
-
 	CS2ST_CALL(context, "ISerializedEntities::FindFieldMetadata", {
 		const FieldMetadataList_t* list = entity->m_pFieldMetadata;
 		const int count = list != nullptr ? list->Count() : 0;
@@ -624,10 +596,6 @@ void SerializedEntitiesSuite::ExerciseOnEntity(TestContext& context, const CSeri
 		});
 	}
 }
-
-// -----------------------------------------------------------------------------
-//  What is not called, and why
-// -----------------------------------------------------------------------------
 
 void SerializedEntitiesSuite::NoteSkippedCalls(TestContext& context)
 {

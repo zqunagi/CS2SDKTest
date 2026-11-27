@@ -28,19 +28,12 @@ public:
 	void ExerciseCalls(TestContext& context) override;
 
 private:
-	// ---- locating the entity system ----------------------------------------
 
 	void ResolveEntitySystem(TestContext& context);
 
-	/**
-	 * Does `candidate` behave like a CGameEntitySystem?
-	 *
-	 * Reads through the pointer, so only call it from inside a guarded call.
-	 * `why` receives the first thing that ruled the candidate out, for the log.
-	 */
+	// Reads through the pointer: call only from inside a guarded call. `why` receives the
+	// first reason the candidate was ruled out.
 	bool LooksLikeEntitySystem(const void* candidate, const char** why) const;
-
-	// ---- calls -------------------------------------------------------------
 
 	void ExerciseResourceServiceAppSystem(TestContext& context);
 	void ExerciseEntitySystemVirtuals(TestContext& context);
@@ -51,8 +44,6 @@ private:
 	void ExerciseEntityKeyValues(TestContext& context);
 	void ExerciseIterators(TestContext& context);
 	void ExerciseEntityInstanceVirtuals(TestContext& context);
-
-	// ---- layout ------------------------------------------------------------
 
 	void InspectEntitySystemLayout(TestContext& context);
 	void InspectGameEntitySystemLayout(TestContext& context);
@@ -65,27 +56,18 @@ private:
 
 	void NoteSideEffectingCalls(TestContext& context);
 
-	// ---- state -------------------------------------------------------------
-
-	/**
-	 * "GameResourceServiceServerV001". Held as void* because the suite treats
-	 * it as raw bytes for its slot scan; the typed view the SDK declares is
-	 * CGameResourceService in engine2/igameresourceservice.h.
-	 */
+	// Held as void*: the suite treats it as raw bytes for its slot scan (the typed view is
+	// CGameResourceService in engine2/igameresourceservice.h).
 	void* resource_service_ = nullptr;
 
 	CGameEntitySystem* entity_system_ = nullptr;
 
-	/** Byte offset the entity system was actually found at, or SIZE_MAX. */
 	std::size_t entity_system_offset_ = static_cast<std::size_t>(-1);
 
-	/**
-	 * The identity round trips agreed, so reading one hop past an entity pointer
-	 * is justified rather than reckless. Set by ExerciseIdentityLookups.
-	 */
+	// Set by ExerciseIdentityLookups once the identity round trips agree, which justifies
+	// reading one hop past an entity pointer.
 	bool identity_layout_verified_ = false;
 
-	/** A live entity harvested from the active list, and what came with it. */
 	CEntityIdentity* probe_identity_ = nullptr;
 	CEntityInstance* probe_instance_ = nullptr;
 	CEntityClass* probe_class_ = nullptr;
@@ -93,11 +75,9 @@ private:
 	const char* probe_cpp_name_ = nullptr;
 	int probe_entity_index_ = -1;
 
-	/** An entity that carries a targetname, for the by-name lookups. */
 	CEntityIdentity* named_identity_ = nullptr;
 	const char* named_entity_name_ = nullptr;
 
-	/** How many identities the linked-list walk reached (capped). */
 	int active_entity_count_ = 0;
 };
 

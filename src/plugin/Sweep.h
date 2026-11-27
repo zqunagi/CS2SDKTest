@@ -1,7 +1,3 @@
-/**
- * The call sweep, and the run log around it: the entry point into the test runner.
- */
-
 #ifndef CS2SDKTEST_PLUGIN_SWEEP_H_
 #define CS2SDKTEST_PLUGIN_SWEEP_H_
 
@@ -28,16 +24,10 @@ private:
 	bool owned_ = false;
 };
 
-/** The header every run log starts with: version, platform, build, guard. */
 void WriteLogHeader(const char* what);
 
-/**
- * The call sweep: opens a log (unless one is already open), writes its header,
- * runs the suites, prints the tally.
- *
- * `only` limits it to one suite id, empty runs everything. The caller has
- * already checked that the id exists.
- */
+// Opens a log unless one is already open, writes its header, runs the suites, prints the tally.
+// `only` limits it to one suite id (empty runs everything); the caller has checked the id exists.
 RunTally RunCallSweep(TestRunner& runner, const std::string& only, const char* log_prefix);
 
 } // namespace cs2st

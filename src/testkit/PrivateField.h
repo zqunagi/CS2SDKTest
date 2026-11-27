@@ -1,52 +1,13 @@
-/**
- * Getting offsetof-grade offsets for private members.
- *
- * The problem this exists for. Checking a struct's layout means comparing two
- * things: the offset the SDK's declaration implies, and the bytes the game
- * actually put there. Reading the bytes is never the hard part - any address
- * plus any number will read memory. The hard part is the *offset*, and it has
- * to be computed from the SDK headers rather than written down, or the check
- * stops tracking the headers the moment somebody updates the submodule (see
- * the note at the top of StructInspector.h).
- *
- * For a public member `offsetof` supplies that. For a protected one a derived
- * class that adds no members can name it, so `offsetof` still works. For a
- * private one neither applies - and several SDK structs are entirely private,
- * ConVarData among them, with sixteen fields and not one public data member to
- * anchor on.
- *
- * What makes it possible anyway is a deliberate hole in the access rules:
- *
- *   [temp.spec]/6 - "The usual access checking rules do not apply to names
- *   used to specify explicit instantiations."
- *
- * So `&SomeClass::m_private` is ill-formed almost everywhere, but well-formed
- * inside an explicit instantiation. Capture the pointer-to-member there, stash
- * it in a static, and later turn it into an offset by taking the address of
- * the member through it and subtracting the object base. Every step is
- * standard C++ - no #define private public, no reinterpret_cast of a
- * member-pointer, no undefined behaviour - and the offset comes from the
- * header declaration, which is the whole requirement.
- *
- * Usage, at namespace scope (see the note on the macro about *which*
- * namespace):
- *
- *     CS2ST_PRIVATE_FIELD(TagName, ConVarData, const char*, m_pszName);
- *
- *     // later, with any live instance:
- *     const std::size_t offset = PrivateFieldOffset<TagName>(data);
- *     inspect.String("m_pszName", offset);
- *
- * Two limitations worth knowing:
- *
- *   - It needs a live object. The offset is measured by differencing two
- *     addresses, which is defined behaviour only for a real instance; there is
- *     no null-pointer trick here.
- *   - It cannot name an array member cleanly (a pointer to `uint8[64]` is
- *     awkward and buys nothing). Array fields are better reached through
- *     whatever accessor returns their address - ConVarData::Value() does
- *     exactly that for m_Values.
- */
+// Offsets of private members without #define private public, for StructInspector.
+// [temp.spec]/6: access checking does not apply to names in explicit instantiations,
+// so `&Class::m_private` is well-formed there. The pointer-to-member is captured in a
+// static and later turned into an offset against a live object (field - base).
+//
+//     CS2ST_PRIVATE_FIELD(TagName, ConVarData, const char*, m_pszName);
+//     const std::size_t offset = PrivateFieldOffset<TagName>(data);
+//
+// Limits: needs a live object (the offset is a difference of two real addresses);
+// cannot name array members cleanly - reach them through an accessor instead.
 
 #ifndef CS2SDKTEST_TESTKIT_PRIVATEFIELD_H_
 #define CS2SDKTEST_TESTKIT_PRIVATEFIELD_H_
@@ -56,11 +17,7 @@
 namespace cs2st
 {
 
-/**
- * Where a captured pointer-to-member lives.
- *
- * One instantiation per tag, so one static per field being reached.
- */
+// One static per tag.
 template <typename Tag>
 struct PrivateFieldStash
 {
@@ -71,15 +28,8 @@ struct PrivateFieldStash
 template <typename Tag>
 typename PrivateFieldStash<Tag>::MemberPtr PrivateFieldStash<Tag>::pointer;
 
-/**
- * The capture itself.
- *
- * Explicitly instantiating this is what suspends access checking on the
- * template argument. Instantiating the class also instantiates its static data
- * member, whose constructor runs during static initialisation and files the
- * pointer away - which is why nothing has to name the private member again at
- * the point of use.
- */
+// Explicit instantiation suspends access checking on the template argument; the
+// static member's constructor files the pointer away during static initialisation.
 template <typename Tag, typename Tag::MemberPtr Ptr>
 struct PrivateFieldBind
 {
@@ -94,13 +44,8 @@ struct PrivateFieldBind
 template <typename Tag, typename Tag::MemberPtr Ptr>
 PrivateFieldBind<Tag, Ptr> PrivateFieldBind<Tag, Ptr>::instance;
 
-/**
- * The offset of the captured member within `object`.
- *
- * Both addresses come from the same live instance, so the subtraction is
- * defined. Returns SIZE_MAX if the pointer was never captured, which can only
- * happen if the explicit instantiation is missing.
- */
+// Offset of the captured member within `object`; SIZE_MAX if the pointer was never
+// captured (missing explicit instantiation).
 template <typename Tag>
 std::size_t PrivateFieldOffset(const typename Tag::Owner* object)
 {
@@ -118,17 +63,9 @@ std::size_t PrivateFieldOffset(const typename Tag::Owner* object)
 
 } // namespace cs2st
 
-/**
- * Declares a tag and captures `owner::member` through it.
- *
- * Must appear at namespace scope, and specifically in a namespace enclosing
- * cs2st - an explicit instantiation has to appear in an enclosing namespace of
- * its template, so `namespace cs2st { ... }` works and an anonymous namespace
- * nested inside it does not.
- *
- * `type` is the member's declared type; it must not contain a top-level comma
- * (wrap a multi-argument template in a typedef first).
- */
+// Must appear at namespace scope in a namespace enclosing cs2st (an anonymous
+// namespace nested inside cs2st does not work). `type` must not contain a top-level
+// comma; typedef multi-argument templates first.
 #define CS2ST_PRIVATE_FIELD(tag, owner, type, member) \
 	struct tag \
 	{ \

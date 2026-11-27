@@ -55,10 +55,6 @@ void StringLabel(char (&label)[N], const char* method, int table, int string)
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool StringTableSuite::Acquire(TestContext& context)
 {
 	container_ = static_cast<INetworkStringTableContainer*>(
@@ -93,10 +89,6 @@ void StringTableSuite::ExerciseCalls(TestContext& context)
 	NoteSideEffectingCalls(context);
 	InspectUserData(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
 
 void StringTableSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -164,10 +156,6 @@ void StringTableSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Shutdown", "would shut the engine down");
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
-
-// -----------------------------------------------------------------------------
-//  The container and its tables
-// -----------------------------------------------------------------------------
 
 void StringTableSuite::ExerciseContainer(TestContext& context)
 {
@@ -429,10 +417,6 @@ void StringTableSuite::ExerciseTable(TestContext& context, INetworkStringTable* 
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  Struct layout
-// -----------------------------------------------------------------------------
-
 void StringTableSuite::InspectUserData(TestContext& context)
 {
 	context.Note("[StringUserData_t] struct layout");
@@ -450,10 +434,6 @@ void StringTableSuite::InspectUserData(TestContext& context)
 	inspect.Summarize();
 	inspect.HexDump();
 }
-
-// -----------------------------------------------------------------------------
-//  Calls that change what the clients are replicated
-// -----------------------------------------------------------------------------
 
 void StringTableSuite::NoteSideEffectingCalls(TestContext& context)
 {

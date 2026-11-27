@@ -8,10 +8,8 @@
 namespace cs2st
 {
 
-/**
- * True when a registry key names `wanted`, with or without the " [id]" suffix
- * some builds append ("CNETMsg_Tick [4]").
- */
+// Matches a registry key against `wanted`, with or without the " [id]" suffix some
+// builds append ("CNETMsg_Tick [4]").
 inline bool RegistryNameIs(const char* key, const char* wanted)
 {
 	if (key == nullptr)
@@ -44,17 +42,11 @@ inline bool RegistryNameIs(const char* key, const char* wanted)
 	return rest[0] == ']' && rest[1] == '\0';
 }
 
-/**
- * Finds a registered message by name on builds that key the registry as
- * "Name [id]" (libengine2 renders the binding's name with "%s [%d]").
- *
- * The bare name is tried first, then the id when the caller knows it, then the
- * partial lookup. Every answer is checked against `name` through
- * RegistryNameIs, because the partial lookup returns the first prefix match
- * and "CMsgSource1LegacyGameEvent" is also a prefix of "...EventList".
- *
- * @param how  Set to the step that found it, or left untouched when none did.
- */
+// Finds a message on builds that key the registry as "Name [id]" (libengine2 renders
+// "%s [%d]"). Tries the bare name, then the id (if >= 0), then the partial lookup.
+// Every answer is checked with RegistryNameIs: the partial lookup returns the first
+// prefix match, and "CMsgSource1LegacyGameEvent" is a prefix of "...EventList".
+// `how` is set to the step that found it, untouched when none did.
 inline NetMessageInfo_t* FindRegisteredMessage(INetworkMessages* messages,
                                                const char* name, int id,
                                                const char** how)

@@ -34,16 +34,11 @@
 namespace cs2st
 {
 
-// The one member GameSessionConfiguration_t adds over its protobuf base is
-// protected in the SDK's CBaseCmdKeyValues template, so offsetof cannot name
-// it - captured through the explicit-instantiation access hole instead. The
-// member belongs to the template base, so the capture names that (a pointer
-// to member of a base cannot name a derived class), which also puts a comma
-// in the type - the typedef exists to keep it out of the macro argument.
-// The derived class adds nothing, so the offset within the base is the offset
-// within GameSessionConfiguration_t. At cs2st scope on purpose: the anonymous
-// namespace below is not an enclosing namespace of the template. See
-// testkit/PrivateField.h.
+// The one member GameSessionConfiguration_t adds over its protobuf base is protected in the SDK's CBaseCmdKeyValues
+// template, so offsetof cannot name it; it is captured through the explicit-instantiation access hole. The member
+// belongs to the template base, so the capture names the base (which also puts a comma in the type; the typedef keeps
+// it out of the macro argument). The derived class adds nothing, so the offset within the base is the offset within
+// GameSessionConfiguration_t. At cs2st scope because the anonymous namespace below does not enclose the template.
 using GameSessionConfigOwner = CBaseCmdKeyValues<CSVCMsg_GameSessionConfiguration>;
 CS2ST_PRIVATE_FIELD(GameSessionConfigKeyValues, GameSessionConfigOwner,
 	KeyValues*, m_pKeyValues);
@@ -51,20 +46,11 @@ CS2ST_PRIVATE_FIELD(GameSessionConfigKeyValues, GameSessionConfigOwner,
 namespace
 {
 
-// ---- probe constants --------------------------------------------------------
-
-/**
- * Player slot the read-only per-player queries use. Occupancy does not matter:
- * these are reads, and an empty slot probes the call just as well - what is
- * under test is that two interfaces answer the same thing about it.
- */
+// Player slot for the read-only per-player queries; occupancy does not matter, what is under test is that two
+// interfaces answer the same thing about it.
 constexpr int kProbeSlot = 0;
 
-/**
- * The same nonsense name Source2EngineSuite hands to
- * IVEngineServer2::FindSpawnGroupByName. Sharing the string is deliberate: it
- * is what makes the two answers comparable rather than merely similar.
- */
+// The same nonsense name Source2EngineSuite hands to IVEngineServer2::FindSpawnGroupByName, so the answers compare.
 constexpr const char* kNoSuchSpawnGroup = "cs2sdktest_no_such_group";
 
 /** A spawn group handle nothing will have loaded. */
@@ -73,17 +59,9 @@ constexpr SpawnGroupHandle_t kUnknownSpawnGroup = 0;
 /** PauseGroup_t is a bare int with no enumerators in the SDK; 0 is the probe. */
 constexpr PauseGroup_t kProbePauseGroup = 0;
 
-/**
- * How far GetServerTick() and CGlobalVars::tickcount may differ.
- *
- * Zero would be defensible - a call sweep runs synchronously inside the
- * engine's own frame, so no tick can pass between the two reads - but one tick
- * of slack costs nothing and keeps the row honest if a sweep is ever driven
- * from somewhere else.
- */
+// How far GetServerTick() and CGlobalVars::tickcount may differ. Zero would be defensible (a sweep runs synchronously
+// in the engine's frame), but one tick of slack stays honest if a sweep is ever driven from elsewhere.
 constexpr int kTickSlack = 1;
-
-// ---- helpers ----------------------------------------------------------------
 
 const char* TierName(AppSystemTier_t tier)
 {
@@ -119,30 +97,16 @@ std::uint32_t ByteSwap32(std::uint32_t value)
 	     | ((value & 0xFF000000u) >> 24);
 }
 
-/**
- * IVEngineServer2, used as a tool rather than as a subject.
- *
- * Almost every fact this suite reports is also reachable through the engine
- * interface, and that duplication is what the cross-checks are made of. Fetched
- * per use: the lookup is a cached module handle plus one factory call, and
- * keeping it local means no member has to be kept valid across a sweep.
- */
+// IVEngineServer2, used as a tool: most facts here are also reachable through it, which is what the cross-checks are
+// made of. Fetched per use so no member has to stay valid across a sweep.
 IVEngineServer2* Engine(TestContext& context)
 {
 	return static_cast<IVEngineServer2*>(
 		context.QueryInterface("engine2", INTERFACEVERSION_VENGINESERVER));
 }
 
-/**
- * ICvar, also a tool: two of the checks below compare what the server reports
- * against the convar it is supposed to be reporting.
- *
- * tier0 first and then anywhere, mirroring ConVarSuite - "tier0 stopped
- * answering VEngineCvar007" and "some other module answers it now" are
- * different findings, and that suite is the one that reports them. Here the
- * fallback exists only so a moved interface degrades these rows instead of
- * silently deleting them.
- */
+// ICvar, also a tool. tier0 first, then any module, mirroring ConVarSuite (which reports a moved interface); here the
+// fallback only degrades rows instead of deleting them.
 ICvar* Cvar(TestContext& context)
 {
 	ICvar* cvar = static_cast<ICvar*>(
@@ -154,7 +118,6 @@ ICvar* Cvar(TestContext& context)
 	return cvar;
 }
 
-// ---- local netadr_t copies --------------------------------------------------
 
 /** Slots in the scratch storage the local netadr_t rows share. */
 constexpr int kAddrBase      = 0; // 10.20.30.40:27015
@@ -169,14 +132,9 @@ constexpr int kAddrCount     = 8;
 
 constexpr unsigned short kProbePort = 27015;
 
-/**
- * One scratch slot as a netadr_t, zeroed and put through Clear + SetType(NA_IP).
- *
- * Raw storage and not netadr_t locals for the reason InspectNetworkAddress
- * gives: the default constructor calls three tier0 functions, and a local would
- * run them outside the fault guard. This helper is only ever called from inside
- * a CS2ST_CALL body.
- */
+// One scratch slot as a netadr_t, zeroed and put through Clear + SetType(NA_IP). Raw storage, not netadr_t locals: the
+// default constructor calls three tier0 functions that would run outside the fault guard. Only call it from inside a
+// CS2ST_CALL body.
 netadr_t* FreshAddress(unsigned char* storage, int index)
 {
 	unsigned char* slot = storage + static_cast<std::size_t>(index) * sizeof(netadr_t);
@@ -201,14 +159,8 @@ netadr_t* BuildAddress(unsigned char* storage, int index,
 	return address;
 }
 
-/**
- * The netadr_t mutators and class comparisons, run against addresses this suite
- * builds itself. InspectNetworkAddress only reads the one the engine hands out,
- * which is why none of these could be called there; nothing below touches the
- * engine's copy, so there is no state to disturb. SetFromString is given a
- * literal address and the default bUseDNS = false, so it never leaves the
- * process.
- */
+// The netadr_t mutators and class comparisons, run on addresses built here (InspectNetworkAddress only reads the
+// engine's own copy). SetFromString gets a literal and bUseDNS = false, so it never leaves the process.
 void ExerciseLocalNetworkAddress(TestContext& context)
 {
 	context.Note("[netadr_t] mutators and class comparisons on local copies; "
@@ -383,10 +335,6 @@ void ExerciseLocalNetworkAddress(TestContext& context)
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool NetworkServerSuite::Acquire(TestContext& context)
 {
 	service_ = static_cast<INetworkServerService*>(
@@ -394,8 +342,7 @@ bool NetworkServerSuite::Acquire(TestContext& context)
 
 	if (service_ == nullptr)
 	{
-		// Worth distinguishing "engine2 is not loaded" from "engine2 is loaded
-		// but no longer answers this version": the second one is the finding.
+		// "engine2 not loaded" differs from "engine2 no longer answers this version"; the second is the finding.
 		const Module& engine_module = context.GetModule("engine2");
 		if (!engine_module.IsValid())
 		{
@@ -413,8 +360,7 @@ bool NetworkServerSuite::Acquire(TestContext& context)
 	context.Note("interface at %p (%s @ engine2)", static_cast<void*>(service_),
 		NETWORKSERVERSERVICE_INTERFACE_VERSION);
 
-	// Nothing else here. The game server needs an engine call to fetch, and
-	// that belongs inside ExerciseCalls, where the fault guard is armed.
+	// The game server needs an engine call to fetch, which belongs inside ExerciseCalls where the fault guard is armed.
 	return true;
 }
 
@@ -435,10 +381,6 @@ void NetworkServerSuite::ExerciseCalls(TestContext& context)
 	NoteInheritanceShape(context);
 	NoteSideEffectingCalls(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
 
 void NetworkServerSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -509,14 +451,8 @@ void NetworkServerSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  IEngineService - 11 slots between IAppSystem and the service
-//
-//  No other suite reaches these, because no other suite's interface derives
-//  from IEngineService. They are also where the best oracle in this file lives:
-//  a service knows its own name, and the manager that registered it can be
-//  asked to look that name back up.
-// -----------------------------------------------------------------------------
+// No other suite reaches these: no other interface derives from IEngineService. A service knows its own name, and
+// the manager that registered it can look that name back up.
 
 void NetworkServerSuite::ExerciseEngineService(TestContext& context)
 {
@@ -545,11 +481,9 @@ void NetworkServerSuite::ExerciseEngineService(TestContext& context)
 		context.Detail("-> %p", service_->GetServiceDependencies());
 	});
 
-	// The round trip. Two routes to one object that share no code: a
-	// CreateInterface lookup by version string, and the engine's own service
-	// registry looked up by the name the service reports for itself. If they
-	// disagree, either GetName is not GetName or the registry holds something
-	// else under that name - and neither is visible from one side alone.
+	// Two routes that share no code: a CreateInterface lookup by version string, and the engine's service registry looked
+	// up by the name the service reports for itself. A disagreement means GetName is wrong or the registry holds something
+	// else under that name.
 	CS2ST_CALL(context, "IEngineServiceMgr::FindService (round trip through GetName)", {
 		IEngineServiceMgr* manager = static_cast<IEngineServiceMgr*>(
 			context.QueryInterface("engine2", ENGINESERVICEMGR_INTERFACE_VERSION));
@@ -581,9 +515,8 @@ void NetworkServerSuite::ExerciseEngineService(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IEngineService::ShouldActivate", {
-		// A pure policy query. The argument is unnamed in the SDK, so an empty
-		// string is the probe: the answer is not judged, only that it is one of
-		// the three enumerators.
+		// The argument is unnamed in the SDK, so an empty string is the probe; only that the answer is one of the three
+		// enumerators is checked.
 		const EngineServiceActivateType_t type = service_->ShouldActivate("");
 		const int type_value = static_cast<int>(type);
 		context.Detail("-> %d for an empty argument", type_value);
@@ -604,10 +537,6 @@ void NetworkServerSuite::ExerciseEngineService(TestContext& context)
 		"registers or unregisters this service's event handlers on the dispatcher");
 }
 
-// -----------------------------------------------------------------------------
-//  The game server object, and everything the cross-checks need
-// -----------------------------------------------------------------------------
-
 void NetworkServerSuite::ResolveGameServer(TestContext& context)
 {
 	context.Note("[INetworkServerService] the game server, and the engine-side "
@@ -619,14 +548,12 @@ void NetworkServerSuite::ResolveGameServer(TestContext& context)
 
 		if (!have_previous_game_server_)
 		{
-			// Nothing to compare against yet; the second sweep is where this
-			// row starts saying something.
+			// Nothing to compare against yet; the second sweep is where this row says something.
 			return;
 		}
 		if (game_server_ != previous_game_server_)
 		{
-			// Not a failure - it is the documented-by-behaviour fact that the
-			// engine rebuilds this object, measured instead of assumed.
+			// Not a failure: the engine rebuilding this object is measured, not assumed.
 			context.Detail("-> %p (was %p on the previous sweep: the engine "
 			               "replaced the game server, as it does on level change)",
 				static_cast<void*>(game_server_),
@@ -661,12 +588,8 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkServerService::IsServerRunning", {
-		// Four related booleans in one row, reported and not judged. They
-		// plainly describe overlapping states, but the SDK defines no relation
-		// between them, and turning "plainly" into a FAIL is how this project
-		// has manufactured false alarms before. The row is still worth having:
-		// after an update, a combination that never occurred before is visible
-		// here and nowhere else.
+		// Reported, not judged: the four booleans describe overlapping states, but the SDK defines no relation between them.
+		// A combination never seen before shows up here after an update.
 		context.Detail("running=%s inGame=%s gameServer=%s",
 			service_->IsServerRunning() ? "yes" : "no",
 			service_->IsActiveInGame() ? "yes" : "no",
@@ -674,9 +597,7 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkServerService::GetServerNetworkAddress", {
-		// Used to be declared as returning a bare int; the Oct 2026 SDK rework
-		// types it as netadr_t, matching INetworkGameServer's declaration - and
-		// the struct below is where the checkable structure lives.
+		// Typed netadr_t, matching INetworkGameServer's declaration; the struct below is where the checkable structure lives.
 		const netadr_t address = service_->GetServerNetworkAddress();
 		char rendered[64] = {};
 		address.ToString(rendered, sizeof(rendered), false);
@@ -697,13 +618,10 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkServerService::GetGameSpawnGroupMgr", {
-		// Slot the Oct 2026 rework added between GetServerSerializersMsg and
-		// IsSaveRestoreAllowed.
 		context.Detail("-> %p", static_cast<void*>(service_->GetGameSpawnGroupMgr()));
 	});
 
-	// Restored with the INetworkGameServer overload to see whether it still
-	// crashes: both take a CUtlString* for the reason, so both get a real one.
+	// Both overloads take a CUtlString* for the reason, so both get a real one.
 	CS2ST_CALL(context, "INetworkServerService::IsSaveRestoreAllowed", {
 		CUtlString reason;
 		const bool allowed = service_->IsSaveRestoreAllowed(&reason);
@@ -712,8 +630,7 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkServerService::IsChangelevelPending", {
-		// A read-only state query the rework named; whatever it answers about
-		// this server, the call surviving is the slot check.
+		// Read-only state query; the call surviving is the slot check.
 		context.Detail("-> %s", service_->IsChangelevelPending() ? "true" : "false");
 	});
 
@@ -748,7 +665,7 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkServerService::unk102", {
-		// Declared void( void ) now, and also documented as doing nothing.
+		// Declared void( void ) and documented as doing nothing.
 		service_->unk102();
 		context.Detail("-> returned");
 	});
@@ -785,14 +702,8 @@ void NetworkServerSuite::ExerciseServerService(TestContext& context)
 		"ends that window; previously unk105");
 }
 
-// -----------------------------------------------------------------------------
-//  INetworkGameServer
-//
-//  This is where the cross-checks live. Almost nothing here is a fact this
-//  interface owns - the tick, the client limit, the map name and the globals
-//  pointer are all also reachable through IVEngineServer2 or CGlobalVars, and
-//  that is exactly what makes them checkable.
-// -----------------------------------------------------------------------------
+// Almost nothing here is owned by this interface: tick, client limit, map name and globals pointer are also
+// reachable through IVEngineServer2 or CGlobalVars, which is what makes them checkable.
 
 void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 {
@@ -807,10 +718,8 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 	context.Note("[INetworkGameServer] cross-checked against IVEngineServer2 and CGlobalVars");
 
 	CS2ST_CALL(context, "INetworkGameServer::GetGlobals", {
-		// The sharpest row in the suite. Two unrelated interfaces are supposed
-		// to hand out the same CGlobalVars singleton, and they reach it down
-		// vtables that share no code. Equal addresses prove both slots at once;
-		// unequal ones mean one of the two is not the method its name says.
+		// Two unrelated interfaces should hand out the same CGlobalVars singleton down vtables that share no code; equal
+		// addresses prove both slots, unequal ones mean one is not the method its name says.
 		CGlobalVars* from_server = game_server_->GetGlobals();
 		context.Detail("-> %p (IVEngineServer2::GetServerGlobals gave %p)",
 			static_cast<void*>(from_server), static_cast<void*>(globals_));
@@ -901,12 +810,9 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 		context.Detail("-> %s", game_server_->IsActive() ? "true" : "false");
 	});
 
-	// New in this SDK revision (iserver.h): the enum-based counterpart to the
-	// IsActive/IsPaused bools. Three routes to one fact - the state enum, and
-	// the two getters whose entire job is to compare against two of its
-	// values. A disagreement is a Fail because both sides are declarations
-	// this same header makes; the fifth enum value (SS_WaitingForGameSessionManifest)
-	// has no bool to compare against and is only recorded.
+	// The enum-based counterpart to the IsActive/IsPaused bools: three routes to one fact. A disagreement is a Fail since
+	// both sides are declarations of the same header; the fifth value (SS_WaitingForGameSessionManifest) has no bool to
+	// compare against and is only recorded.
 	CS2ST_CALL(context, "INetworkGameServer::GetServerState", {
 		const server_state_t state = game_server_->GetServerState();
 		const char* name = "outside server_state_t";
@@ -935,12 +841,8 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkGameServer::GetTime", {
-		// Deliberately one engine call and nothing else. An earlier version of
-		// this row also read GetServerTick() and ISource2ServerConfig's
-		// GetTickInterval() inside the same guarded block, which made every
-		// crash in it unattributable - three suspects, one row. The formula
-		// (tick * interval) lives in ServerConfigSuite instead, where both of
-		// its sides get their own guarded rows.
+		// One engine call only, so a crash is attributable; the (tick * interval) formula lives in ServerConfigSuite where
+		// both sides get their own guarded rows.
 		const float time = game_server_->GetTime();
 		context.Detail("-> %.4f", static_cast<double>(time));
 		if (!std::isfinite(time))
@@ -970,10 +872,8 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 		context.Detail("-> %s", game_server_->IsBackgroundMap() ? "true" : "false");
 	});
 
-	// Restored to see whether it still crashes. It was skipped with "causes a
-	// crash if called" when it took no argument; the SDK now declares a
-	// CUtlString* out-parameter for the reason, and a call with nothing there
-	// would have the engine write through garbage, so this passes a real one.
+	// A call with nothing at the CUtlString* out-parameter would make the engine write through garbage, so a real one is
+	// passed.
 	CS2ST_CALL(context, "INetworkGameServer::IsSaveRestoreAllowed", {
 		CUtlString reason;
 		const bool allowed = game_server_->IsSaveRestoreAllowed(&reason);
@@ -990,9 +890,8 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkGameServer::FindSpawnGroupByName", {
-		// Both interfaces are asked for the same nonexistent name. Neither
-		// answer means anything alone - a handle for a group nobody loaded is
-		// whatever the engine uses for "no" - but the two have to agree.
+		// Neither answer means anything alone (a handle for a group nobody loaded is whatever the engine uses for "no"),
+		// but the two must agree.
 		const SpawnGroupHandle_t here = game_server_->FindSpawnGroupByName(kNoSuchSpawnGroup);
 		IVEngineServer2* engine = Engine(context);
 		if (engine == nullptr)
@@ -1017,12 +916,9 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkGameServer::GetAllLoadingSpawnGroups", {
-		// The vector is ours and goes through g_pMemAlloc, which resolves to
-		// tier0's single shared allocator in both this module and the engine -
-		// so the engine growing it and this function destroying it is not a
-		// cross-allocator free. (Same reasoning as CUtlTSHash::GetElements in
-		// the schema suite; unrelated to memoverride.cpp, which only covers
-		// global new/delete.)
+		// The vector goes through g_pMemAlloc, which resolves to tier0's single shared allocator in both this module and the
+		// engine, so the engine growing it and this function destroying it is not a cross-allocator free (same as
+		// CUtlTSHash::GetElements in the schema suite; memoverride.cpp only covers global new/delete).
 		CUtlVector<SpawnGroupHandle_t> loading;
 		UtlVectorGuard<decltype(loading)> loading_guard(loading);
 		game_server_->GetAllLoadingSpawnGroups(&loading);
@@ -1035,23 +931,16 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkGameServer::GetGameSessionConfig", {
-		// The SDK used to forward-declare GameSessionConfiguration_t and
-		// nothing more, so the pointer was all this row could report. The Oct
-		// 2026 update ships the definition (public/engine2/
-		// gamesessionconfiguration.h: CBaseCmdKeyValues<CSVCMsg_...>), so the
-		// struct can now be walked as one - the same layout-vs-bytes check
-		// netadr_t gets below. It is a protobuf message under an engine
-		// header, so only the read-only probes apply.
+		// The struct is a protobuf message under an engine header (public/engine2/gamesessionconfiguration.h), so only
+		// read-only probes apply.
 		const GameSessionConfiguration_t* config = game_server_->GetGameSessionConfig();
 		context.Detail("-> %p", static_cast<const void*>(config));
 		if (config != nullptr && LooksLikeObjectPointer(config))
 		{
 			StructInspector inspect(context, "GameSessionConfiguration_t",
 				config, sizeof(GameSessionConfiguration_t));
-			// CBaseCmdKeyValues<T> adds m_pKeyValues after T's own fields; the
-			// protobuf's vtable pointer sits at the front. Pointer probe only:
-			// null is legal (the engine may never have parsed one), which is
-			// also why the member is protected and reached through the capture.
+			// CBaseCmdKeyValues<T> adds m_pKeyValues after T's own fields; the protobuf vtable pointer sits at the front.
+			// Pointer probe only: null is legal (never parsed), which is also why the member is protected.
 			inspect.Pointer("m_pKeyValues",
 				PrivateFieldOffset<GameSessionConfigKeyValues>(
 					static_cast<const GameSessionConfigOwner*>(config)));
@@ -1132,8 +1021,8 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkGameServer::GetGameServerSteamID", {
-		// Compared with the engine's own getter and never printed: the id is a
-		// stable identifier and logs get pasted into bug reports.
+		// Compared with the engine's own getter and never printed: the id is a stable identifier and logs get pasted into
+		// bug reports.
 		const CSteamID steam_id = game_server_->GetGameServerSteamID();
 		IVEngineServer2* engine = Engine(context);
 		if (engine == nullptr)
@@ -1153,18 +1042,10 @@ void NetworkServerSuite::ExerciseGameServer(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  CNetworkGameServerBase
-//
-//  ⚠️ The SDK declares `virtual ~CNetworkGameServerBase() = 0;` *first* in this
-//  class. Under the Itanium ABI a destructor takes two vtable slots at the
-//  position it is declared, so everything this class adds sits two slots later
-//  than a naive count of INetworkGameServer's methods would suggest. The first
-//  method here that is safe to call is GetPlayerUserId - everything before it
-//  either mutates or is an engine-to-server callback - which makes it this
-//  section's canary: if the destructor slots are not where the SDK thinks, that
-//  call does not come back.
-// -----------------------------------------------------------------------------
+// The SDK declares `virtual ~CNetworkGameServerBase() = 0;` first. Under the Itanium ABI a destructor takes two
+// vtable slots, so everything this class adds sits two slots later than a count of INetworkGameServer's methods
+// suggests. GetPlayerUserId is the first safe method and the canary: everything before it mutates or is an
+// engine-to-server callback, and if the destructor slots are not where the SDK thinks, that call does not return.
 
 void NetworkServerSuite::ExerciseGameServerBase(TestContext& context)
 {
@@ -1233,9 +1114,7 @@ void NetworkServerSuite::ExerciseGameServerBase(TestContext& context)
 		context.Detail("-> \"%s\" (IVEngineServer2 gave \"%s\")",
 			here != nullptr ? here : "(null)", there != nullptr ? there : "(null)");
 
-		// Suspect and not Fail: a real client's two answers should agree, but
-		// the SDK does not promise it, so a disagreement goes yellow, not red.
-		// The user-id row above keeps its Fail: its two sides do agree.
+		// Suspect: the SDK does not promise a real client's two answers agree. The user-id row above keeps its Fail.
 		if ((here == nullptr) != (there == nullptr))
 		{
 			context.Suspect("one interface has a network id for slot %d and the other "
@@ -1274,18 +1153,14 @@ void NetworkServerSuite::ExerciseGameServerBase(TestContext& context)
 
 		if (std::strcmp(host_name, value.Get()) != 0)
 		{
-			// Suspect and not Fail: the SDK never says this getter reads that
-			// convar. It plainly does on every build anyone has looked at, but
-			// "plainly" is not a contract, and the row is just as useful yellow.
+			// Suspect: the SDK never says this getter reads that convar.
 			context.Suspect("the server's hostname and the hostname convar differ");
 		}
 	});
 
 	CS2ST_CALL(context, "CNetworkGameServerBase::GetPassword", {
-		// The value is never logged. The SDK documents the *shape* of the
-		// answer - null when sv_password is unset or literally "none" - and
-		// that is the whole of what a diagnostic needs to check. Logs get
-		// pasted into bug reports.
+		// The value is never logged. The SDK documents the shape (null when sv_password is unset or literally "none"),
+		// which is all a diagnostic needs; logs get pasted into bug reports.
 		const char* password = game_server_->GetPassword();
 		ICvar* cvar = Cvar(context);
 		if (cvar == nullptr)
@@ -1367,9 +1242,8 @@ void NetworkServerSuite::ExerciseGameServerBase(TestContext& context)
 		"the same for console commands");
 #if defined(CS2SDKTEST_WITH_KEYVALUES3)
 	CS2ST_CALL(context, "CNetworkGameServerBase::FillKV3ServerInfo", {
-		// Never destructed, like every KeyValues3 KeyValues3Suite builds: the
-		// engine allocates the table inside this root, and the Windows
-		// allocator split in testkit/UtlVectorGuard.h applies.
+		// Never destructed, like KeyValues3Suite's KeyValues3: the engine allocates the table inside this root (see
+		// testkit/UtlVectorGuard.h for the Windows allocator split).
 		KeyValues3* info = new (::operator new(sizeof(KeyValues3))) KeyValues3();
 		game_server_->FillKV3ServerInfo(info);
 
@@ -1439,16 +1313,8 @@ void NetworkServerSuite::ExerciseGameServerBase(TestContext& context)
 		"recomputes engine profiling state out of band");
 }
 
-// -----------------------------------------------------------------------------
-//  netadr_t - the one struct here with a layout worth checking
-//
-//  Better than it looks. Its fields are public and its accessors live in tier0,
-//  so reading `port` through offsetof and calling GetPort() are two descriptions
-//  of one byte pair that share no code - agreement is a cross-module ABI check,
-//  not a self-consistency check. Two of the accessors even come with their rule
-//  written down in the header, which turns them into oracles rather than
-//  readings.
-// -----------------------------------------------------------------------------
+// Reading `port` through offsetof and calling GetPort() (tier0) describe the same byte pair and share no code, so
+// agreement is a cross-module ABI check. Two accessors have their rule written in the header and act as oracles.
 
 void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 {
@@ -1460,11 +1326,8 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 
 	context.Note("[netadr_t] %zu bytes as the SDK declares it", sizeof(netadr_t));
 
-	// Raw storage rather than a netadr_t local on purpose: netadr_t's default
-	// constructor calls three tier0 functions, and a declaration at function
-	// scope would run them outside the fault guard. Zero-initialised storage
-	// runs nothing, and the copy below happens inside a guarded call. netadr_t
-	// is trivially copyable, so memcpy is the right way in.
+	// Raw storage, not a netadr_t local: its default constructor calls three tier0 functions that would run outside the
+	// fault guard. Zero-initialised storage runs nothing and netadr_t is trivially copyable, so memcpy is the way in.
 	alignas(netadr_t) unsigned char storage[sizeof(netadr_t)] = {};
 	const netadr_t* address = reinterpret_cast<const netadr_t*>(storage);
 	bool have_address = false;
@@ -1483,15 +1346,12 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	}
 
 	StructInspector inspect(context, "netadr_t", address, sizeof(netadr_t));
-	// Declaration order, offsets from offsetof - see StructInspector.h for why
-	// a hand-written number would silently stop tracking a submodule bump.
 	inspect.Enum("type", offsetof(netadr_t, type), NA_NULL, NA_IP);
 	inspect.Raw ("ip",   offsetof(netadr_t, ip), sizeof(netadr_t::ip));
 	inspect.Raw ("port", offsetof(netadr_t, port), sizeof(netadr_t::port));
 	inspect.Summarize();
 	inspect.HexDump();
 
-	// ---- the same three fields, read back through tier0 ---------------------
 
 	const unsigned char* ip_bytes =
 		reinterpret_cast<const unsigned char*>(storage) + offsetof(netadr_t, ip);
@@ -1529,11 +1389,8 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "netadr_t::GetIPHostByteOrder / GetIPNetworkByteOrder vs ip[4]", {
-		// netadr_t::GetIPNetworkByteOrder is the other half of this row.
-		// Which of the two is which is not asserted - that would be guessing at
-		// the host's endianness on the SDK's behalf. What is asserted is the
-		// pair: between them they must be the two byte orderings of the four
-		// bytes sitting at offsetof(netadr_t, ip), in some order.
+		// GetIPNetworkByteOrder is the other half. Which is which is not asserted (that would guess the host's endianness);
+		// asserted is that together they are the two byte orderings of the four bytes at offsetof(netadr_t, ip).
 		const std::uint32_t host = address->GetIPHostByteOrder();
 		const std::uint32_t network = address->GetIPNetworkByteOrder();
 		context.Detail("host 0x%08lx, network 0x%08lx, bytes %u.%u.%u.%u",
@@ -1548,8 +1405,7 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 		}
 		else if (ip_big_endian == 0)
 		{
-			// All-zero bytes make both orderings identical, so the check above
-			// passes for free. Said out loud rather than counted as a pass.
+			// All-zero bytes make both orderings identical, so the check passes trivially; reported as such.
 			context.Detail("(the address is 0.0.0.0, so both orderings agree "
 			               "trivially and this row proves nothing today)");
 		}
@@ -1578,10 +1434,8 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "netadr_t::IsLoopback / IsLocalhost / IsReservedAdr", {
-		// netadr_t::IsLocalhost and netadr_t::IsReservedAdr are the other two.
-		// No stated rule for these three, so they are recorded. They are still
-		// worth a row: all three read the same four bytes, and three answers
-		// that stop making sense together is a signal even without a contract.
+		// IsLocalhost and IsReservedAdr are the other two. No stated rule, so recorded; all three read the same four bytes
+		// and answers that stop making sense together are a signal.
 		context.Detail("loopback=%s localhost=%s reserved=%s",
 			address->IsLoopback() ? "yes" : "no",
 			address->IsLocalhost() ? "yes" : "no",
@@ -1589,8 +1443,7 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "netadr_t::CompareAdr (against itself)", {
-		// An address is itself. One correct answer, and both halves of the
-		// comparison come from the engine rather than from us.
+		// An address is itself; both halves come from the engine.
 		const bool same = address->CompareAdr(*address, false);
 		const bool same_base = address->CompareAdr(*address, true);
 		context.Detail("full -> %s, base only -> %s",
@@ -1602,8 +1455,7 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "netadr_t::operator== (against itself)", {
-		// The inline operator forwards to CompareAdr, so this row is thin - but
-		// it is the operator plugins actually write, and "thin" is not "absent".
+		// The inline operator forwards to CompareAdr; thin, but it is the operator plugins write.
 		const bool same = (*address == *address);
 		context.Detail("-> %s", same ? "true" : "false");
 		if (!same)
@@ -1613,9 +1465,7 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "netadr_t::operator< (against itself)", {
-		// Irreflexivity is a property of the ordering itself, not of this
-		// address: nothing sorts before itself, whatever the bytes are. That
-		// makes it one of the few checks here with an answer known in advance.
+		// Irreflexivity is a property of the ordering: nothing sorts before itself, whatever the bytes.
 		const bool less = (*address < *address);
 		context.Detail("-> %s", less ? "true" : "false");
 		if (less)
@@ -1625,15 +1475,11 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "netadr_t::ToString (both overloads)", {
-		// Documented to render as xxx.xxx.xxx.xxx:ppppp, so the full form has
-		// to carry a colon and the base form has to not. Weak on its own, which
-		// is why it is the last row rather than the headline - but the two
-		// overloads rendering the same address differently would not be weak.
+		// Documented rendering is xxx.xxx.xxx.xxx:ppppp: the full form carries a colon, the base form does not.
 		const char* full = address->ToString(false);
 		const char* base = address->ToString(true);
 
-		// Stack buffer: a fault mid-call skips every destructor between there
-		// and the guard, and a stack-only buffer cannot leak.
+		// Stack buffer: a fault mid-call skips destructors up to the guard, and a stack buffer cannot leak.
 		char buffer[64] = {};
 		address->ToString(buffer, static_cast<uint32>(sizeof(buffer)), false);
 
@@ -1655,10 +1501,7 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 		}
 		else if (std::strcmp(buffer, full) != 0)
 		{
-			// Same address, same flag, two renderings. Nothing in the header
-			// says the buffer overload must agree with the returning one, so
-			// this is recorded rather than failed - but they are the same
-			// function's two entry points and a difference is worth a colour.
+			// Nothing says the buffer overload must agree with the returning one, so recorded, not failed.
 			context.Suspect("the two ToString overloads rendered the same address "
 			                "differently");
 		}
@@ -1673,21 +1516,16 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 			static_cast<unsigned>(from_server), static_cast<unsigned>(from_address));
 		if (from_address == 0 && from_server != 0)
 		{
-			// GetServerNetworkAddress (libengine2, CS2 b26087496) copies the
-			// 12-byte netadr_t out of the network system's own record, and that
-			// record holds the type and ip with the port left at 0: the port
-			// lives behind GetUDPPort, which asks the network system for it by
-			// socket index. So an address with no port is how this build
-			// answers, not a disagreement between the two.
+			// GetServerNetworkAddress (libengine2, CS2 b26087496) copies the 12-byte netadr_t from the network system's own
+			// record, which holds type and ip with port 0; the port lives behind GetUDPPort (asked by socket index). An
+			// address with no port is how this build answers, not a disagreement.
 			context.Detail("the address carries the ip only; the port is reported by "
 			               "GetUDPPort");
 		}
 		else if (from_server != from_address)
 		{
-			// Suspect, not Fail: the SDK does not say the address this server
-			// reports is the address of the socket GetUDPPort names. On a
-			// single-socket dedicated server they are the same thing, but that
-			// is an inference about deployment, not a declaration.
+			// Suspect: the SDK does not say this server's address is the socket GetUDPPort names; true on a single-socket
+			// dedicated server, but that is an inference about deployment.
 			context.Suspect("the server's UDP port and its network address disagree");
 		}
 	});
@@ -1705,28 +1543,17 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 	context.SkipCall("netadr_t::Unserialize", "the same buffer, and it would overwrite the address");
 }
 
-// -----------------------------------------------------------------------------
-//  CServerSideClientBase / CServerSideClient - layout, on a client that exists
+// The engine does not preallocate clients: CNetworkGameServerBase::m_Clients starts empty and a CServerSideClient is
+// allocated when someone connects (ConnectClient -> CreateNewClient(slot)). This reads the first non-null entry,
+// reports when there is none, and never allocates one (that would test our compiler's layout, not the engine's).
 //
-//  The engine does not preallocate clients. CNetworkGameServerBase::m_Clients
-//  starts empty and a CServerSideClient is allocated when someone connects
-//  (ConnectClient -> CreateNewClient(slot), appended by the caller), so on a
-//  server nobody has joined there is nothing to inspect. This reads the first
-//  non-null entry and says so when there is none. It never allocates one: a
-//  CServerSideClient built here would be a test of our own compiler's layout,
-//  not of the engine's.
+// Left out of the field list because they are personal: m_Name and m_NetworkIDString (checked as plain pointers, not
+// printed), the four CSteamID members, both ns_address members (IP). HexDump is not called for the same reason: it
+// prints raw bytes next to their ASCII.
 //
-//  What is deliberately left out of the field list, because it would put
-//  something personal into the log: m_Name and m_NetworkIDString (checked as
-//  plain pointers, not as strings, so their text is not printed), the four
-//  CSteamID members, and both ns_address members (an IP). HexDump is not
-//  called for the same reason - it prints the raw bytes next to their ASCII.
-//
-//  Not given a segment of their own: CUtlSlot (private members), ns_address,
-//  CUtlDict, CCircularBuffer, CTSQueue, ConVarUserInfoSet_t, CBitVec,
-//  CCheckTransmitInfo, CClientFrameManager and HltvReplayStats_t. Their bytes
-//  sit inside the ranges below but nothing here judges them.
-// -----------------------------------------------------------------------------
+// No segment of their own (bytes sit inside the ranges below, nothing judges them): CUtlSlot (private members),
+// ns_address, CUtlDict, CCircularBuffer, CTSQueue, ConVarUserInfoSet_t, CBitVec, CCheckTransmitInfo,
+// CClientFrameManager, HltvReplayStats_t.
 
 void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 {
@@ -1786,16 +1613,9 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 		index, static_cast<const void*>(client), sizeof(CServerSideClient),
 		sizeof(CServerSideClientBase));
 
-	// ---- is this the class the second segment assumes -----------------------
-	//
-	// m_Clients holds base-class pointers, so the derived segment is an
-	// assumption until something says otherwise. Three fields the engine's
-	// constructor sets from its arguments, read through the SDK's offsets: the
-	// slot equals the position in m_Clients (CreateNewClient is passed the
-	// vector's count), the entity index is slot + 1, and the back-pointer is
-	// the server we got the vector from. All three agreeing is hard to do by
-	// accident. An HLTV client is a different class, so it opts out of the
-	// derived segment.
+	// m_Clients holds base-class pointers, so the derived segment is an assumption until checked: slot equals the position
+	// in m_Clients (CreateNewClient is passed the vector's count), entity index is slot + 1, and the back-pointer is the
+	// server the vector came from. An HLTV client is a different class and opts out of the derived segment.
 	bool identity_ok = false;
 	CS2ST_CALL(context, "CServerSideClientBase back-references vs. its position in m_Clients", {
 		const int slot = client->m_nClientSlot.Get();
@@ -1831,13 +1651,11 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 		identity_ok = all_agree && hltv_byte == 0;
 	});
 
-	// ---- CServerSideClientBase -----------------------------------------------
 
 	const CServerSideClientBase* const base_view = client;
 	StructInspector base(context, "CServerSideClientBase", base_view, sizeof(CServerSideClientBase));
 
-	// INetworkMessageProcessingPreFilter is the third base; where its vptr
-	// sits is whatever the compiler decided, so it is computed, not typed.
+	// INetworkMessageProcessingPreFilter is the third base; its vptr position is computed, not typed.
 	const std::size_t prefilter_vptr = static_cast<std::size_t>(
 		reinterpret_cast<const unsigned char*>(
 			static_cast<const INetworkMessageProcessingPreFilter*>(base_view))
@@ -1915,7 +1733,6 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 	base.Bool   ("m_bConnectedSignonStatePending", offsetof(CServerSideClientBase, m_bConnectedSignonStatePending));
 	base.Summarize();
 
-	// ---- CServerSideClient -----------------------------------------------------
 
 	if (!identity_ok)
 	{
@@ -1926,10 +1743,8 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 
 	StructInspector inspect(context, "CServerSideClient", static_cast<const CServerSideClient*>(client), sizeof(CServerSideClient));
 
-	// The engine's constructor never writes the replay server pointer, the
-	// slowdown rate or the last request time, so on a client that never
-	// replayed they hold whatever the allocator handed back. The replay tick
-	// numbers are integers and have no check to fail, so they are not listed.
+	// The engine's constructor never writes the replay server pointer, slowdown rate or last request time, so on a client
+	// that never replayed they hold allocator leftovers. The replay tick numbers are plain integers with no check.
 	inspect.Pointer("m_pCurrentFrame", offsetof(CServerSideClient, m_pCurrentFrame));
 	inspect.Int32  ("m_nMoveMessagesInPacket", offsetof(CServerSideClient, m_nMoveMessagesInPacket));
 	inspect.Float  ("m_flTimeClientBecameFullyConnected", offsetof(CServerSideClient, m_flTimeClientBecameFullyConnected));
@@ -1944,17 +1759,9 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 	inspect.Summarize();
 }
 
-// -----------------------------------------------------------------------------
-//  The inheritance shape
-//
-//  CNetworkGameServerBase is the only place in the SDK this project touches
-//  that uses multiple inheritance, and the only place where a pointer to the
-//  same object has two different values depending on which base it is viewed
-//  through. Reported, never judged: the adjustment below is computed by the
-//  compiler from the SDK's declaration, so there is no second source to check
-//  it against - what makes it worth a row is that it is a number, and a number
-//  that changes after an update is a changed declaration.
-// -----------------------------------------------------------------------------
+// CNetworkGameServerBase is the only multiple-inheritance class here: one object has two pointer values depending on
+// the base it is viewed through. Reported, never judged: the adjustment is computed by the compiler from the SDK's
+// declaration, so there is no second source; a number that changes after an update is a changed declaration.
 
 void NetworkServerSuite::NoteInheritanceShape(TestContext& context)
 {
@@ -1966,9 +1773,8 @@ void NetworkServerSuite::NoteInheritanceShape(TestContext& context)
 	}
 
 	CS2ST_CALL(context, "CNetworkGameServerBase -> IConVarListener (base adjustment)", {
-		// static_cast, not a cast through char* with a hand-added offset: the
-		// adjustment has to be the one the compiler derives from the header,
-		// because that assumption is precisely what is being reported.
+		// static_cast, not char* plus a hand-added offset: the adjustment must be the compiler's, since that is what is
+		// reported.
 		IConVarListener* as_listener = static_cast<IConVarListener*>(game_server_);
 		const std::ptrdiff_t delta = reinterpret_cast<const char*>(as_listener)
 			- reinterpret_cast<const char*>(game_server_);
@@ -1979,17 +1785,14 @@ void NetworkServerSuite::NoteInheritanceShape(TestContext& context)
 
 		if (delta == 0)
 		{
-			// Would mean the SDK's declaration no longer puts two polymorphic
-			// bases ahead of IConVarListener. Not wrong by itself, but it is a
-			// shape change and the log should say so.
+			// The SDK's declaration no longer puts two polymorphic bases ahead of IConVarListener: a shape change.
 			context.Detail("(no adjustment: IConVarListener is now the primary base "
 			               "shape, which the current declaration does not produce)");
 		}
 	});
 
-	// IConnectionlessPacketHandler is a *protected* base, so there is no cast to
-	// it from out here and no adjustment to measure. Its one virtual is
-	// re-declared on CNetworkGameServerBase and accounted for there.
+	// IConnectionlessPacketHandler is a protected base: no cast from here, no adjustment to measure. Its one virtual is
+	// re-declared on CNetworkGameServerBase.
 	context.SkipCall("IConnectionlessPacketHandler::~IConnectionlessPacketHandler",
 		"a protected base of CNetworkGameServerBase; not reachable from outside "
 		"the class, and destroying it would destroy the server");
@@ -2000,10 +1803,6 @@ void NetworkServerSuite::NoteInheritanceShape(TestContext& context)
 		"CNetworkGameServerBase's");
 	context.SkipCall("IConVarListener::OnConCommandCreated", "the same for commands");
 }
-
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-// -----------------------------------------------------------------------------
 
 void NetworkServerSuite::NoteSideEffectingCalls(TestContext& context)
 {
@@ -2050,8 +1849,6 @@ void NetworkServerSuite::NoteSideEffectingCalls(TestContext& context)
 	context.SkipCall("INetworkGameServer::BroadcastPrintf", "prints to every connected client");
 	context.SkipCall("INetworkGameServer::BroadcastMessage", "sends a net message to every client");
 	context.SkipCall("INetworkGameServer::BroadcastEntityVoice", "sends voice data to every client");
-	// The 2026-10 SDK named these; the row labels follow, so a diff against an
-	// old log shows renames rather than methods vanishing.
 	context.SkipCall("INetworkGameServer::SetRecyclePlayerSlot",
 		"changes slot recycling for a player slot");
 	context.SkipCall("INetworkGameServer::ServerBeginSimulate",

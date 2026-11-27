@@ -3,7 +3,6 @@
 
 #include "testkit/ITestSuite.h"
 
-// No SDK headers in the header: this suite installs no hooks.
 class INetChannelInfo;
 class INetChannel;
 class INetworkSystem;
@@ -37,9 +36,7 @@ private:
 	void NoteSideEffectingCalls(TestContext& context);
 
 	INetworkSystem* network_ = nullptr;
-	// The channel this sweep created, and the same object seen as its base.
-	// Created and removed inside one ExerciseCalls: nothing keeps it between
-	// sweeps, so a stale pointer cannot be called.
+	// Created and removed inside one ExerciseCalls, so a stale pointer is never called.
 	INetChannel* channel_ = nullptr;
 	INetChannelInfo* info_ = nullptr;
 };

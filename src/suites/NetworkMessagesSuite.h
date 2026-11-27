@@ -3,9 +3,6 @@
 
 #include "testkit/ITestSuite.h"
 
-// No SDK headers here: this suite installs no hooks, so nothing needs an SDK
-// type in its own declaration. The interface pointer is stored as the
-// forward-declared class below; every other SDK type lives in the .cpp.
 class INetworkMessages;
 struct NetMessageInfo_t;
 class CNetMessage;
@@ -31,13 +28,6 @@ public:
 	void ExerciseCalls(TestContext& context) override;
 
 private:
-	// ---- sections -----------------------------------------------------------
-	//
-	// One section per group of facts, ordered so each builds on the last:
-	// resolve first (every later section needs the registry entries), then
-	// the registry's own lookup surfaces, then the binding each entry points
-	// at, then allocation and the serialization round trip.
-
 	void ResolveMessages(TestContext& context);
 	void ExerciseRegistryLookups(TestContext& context);
 	void ExerciseBindingMatrix(TestContext& context);
@@ -47,31 +37,17 @@ private:
 	void InspectLoggingChannel(TestContext& context);
 	void NoteSkippedWrites(TestContext& context);
 
-	/** The round trip's one exit-shared free path; see the .cpp for why. */
 	void message_free_section(TestContext& context, CNetMessage* message,
 	                          CNetMessage* typed_target, CNetMessage* from_stream);
 
 	INetworkMessages* messages_ = nullptr;
 
-	/**
-	 * The registry entry for CNETMsg_Tick, resolved fresh each sweep. The
-	 * round trip and the allocation oracles all run through it: it has
-	 * scalar-only protobuf fields, so a value can be planted, serialised and
-	 * read back without any string allocation crossing the module boundary.
-	 *
-	 * These are the engine's per-message-type registry entries and outlive
-	 * the sweep, but each sweep re-resolves rather than caching across runs -
-	 * a pointer held from a previous run says nothing about this one.
-	 */
+	// CNETMsg_Tick registry entry, re-resolved each sweep. Scalar-only protobuf fields, so a value can be planted,
+	// serialised and read back without a string allocation crossing the module boundary.
 	NetMessageInfo_t* tick_message_ = nullptr;
 
-	/**
-	 * Whether AsProto() - the engine's own pointer to the protobuf
-	 * sub-object - agrees with this build's ToPB<T>() computed offset on the
-	 * allocated message. CNetMessagePB in the SDK is a stub over the engine's
-	 * real class, so this is the ABI assumption every write through the stub
-	 * depends on; the round trip refuses to write until it holds.
-	 */
+	// Whether the engine's AsProto() agrees with this build's ToPB<T>() offset on the allocated message; the round trip
+	// refuses to write until it holds.
 	bool proto_offsets_agree_ = false;
 };
 

@@ -18,7 +18,6 @@ namespace cs2st
 namespace
 {
 
-// Bounds for everything the engine counts.
 constexpr int kMaxListed = 8;
 constexpr int kMaxWalk = 64;
 
@@ -46,7 +45,6 @@ bool SameText(const char* a, const char* b)
 	return a != nullptr && b != nullptr && std::strcmp(a, b) == 0;
 }
 
-// Prints up to kMaxListed entries of an engine-owned string list.
 void DescribeStringList(TestContext& context, const char* label, const CUtlStringList* list)
 {
 	if (list == nullptr)
@@ -80,10 +78,6 @@ constexpr std::size_t kExtendedServerInfoOffset = 0x118;
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool GameTypesSuite::Acquire(TestContext& context)
 {
 	game_types_ = static_cast<IGameTypes*>(
@@ -91,9 +85,8 @@ bool GameTypesSuite::Acquire(TestContext& context)
 
 	std::string found_in = "server";
 
-	// The list says "server", but a dedicated server does not export it there.
-	// Try the other likely owner, then every module we know, and report where
-	// it turned up so the next run does not have to guess.
+	// A dedicated server does not export it from "server"; try the other likely owner,
+	// then every known module, and report where it turned up.
 	if (game_types_ == nullptr)
 	{
 		game_types_ = static_cast<IGameTypes*>(
@@ -131,10 +124,6 @@ void GameTypesSuite::ExerciseCalls(TestContext& context)
 	ExerciseFlags(context);
 	NoteSkippedCalls(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots
-// -----------------------------------------------------------------------------
 
 void GameTypesSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -202,10 +191,6 @@ void GameTypesSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  Name <-> int tables: two independent paths to the same fact
-// -----------------------------------------------------------------------------
-
 void GameTypesSuite::ExerciseModeTables(TestContext& context)
 {
 	context.Note("[IGameTypes] mode tables - alias, name and int routes must agree");
@@ -255,9 +240,8 @@ void GameTypesSuite::ExerciseModeTables(TestContext& context)
 		return;
 	}
 
-	// The strings that come back from the int routes are checked against the
-	// int routes of the same strings, so a wrong return type or slot shows up
-	// as a disagreement rather than as a crash.
+	// Names from the int routes are checked against the int routes of the same strings,
+	// so a wrong return type or slot shows up as a disagreement, not a crash.
 	g_type_name[0] = '\0';
 	g_mode_name[0] = '\0';
 
@@ -331,10 +315,6 @@ void GameTypesSuite::ExerciseModeTables(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  The server's current mode
-// -----------------------------------------------------------------------------
-
 void GameTypesSuite::ExerciseCurrentMode(TestContext& context)
 {
 	context.Note("[IGameTypes] the current mode - read only; an uninitialized table answers with whatever it holds");
@@ -404,12 +384,11 @@ void GameTypesSuite::ExerciseCurrentMode(TestContext& context)
 		}
 	});
 
-	// The engine's slot 73 is `GetInt(this->m_pExtendedServerInfo, name, default)`
-	// with no null check, so with no extended server info it reads a null
-	// KeyValues (SIGSEGV at 0x8). The pointer is a member of the engine's
-	// concrete class, not of the SDK's abstract IGameTypes, so the offset below
-	// comes from libmatchmaking.so (2026-11, build v031), not from a header.
-	// Linux only; on another build the read is unchecked, so it only gates the call.
+	// Slot 73 is `GetInt(this->m_pExtendedServerInfo, name, default)` with no null
+	// check, so without extended server info it reads a null KeyValues (SIGSEGV at 0x8).
+	// The member belongs to the engine's concrete class, not the SDK's abstract
+	// IGameTypes; the offset comes from libmatchmaking.so, Linux only. On another
+	// build the read is unchecked and only gates the call.
 	const void* extended_info = nullptr;
 	bool extended_info_read = false;
 	CS2ST_CALL(context, "IGameTypes::m_pExtendedServerInfo (read for the guard below)", {
@@ -440,10 +419,6 @@ void GameTypesSuite::ExerciseCurrentMode(TestContext& context)
 		context.Detail("-> %d", game_types_->GetCustomBotDifficulty());
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Map groups and maps
-// -----------------------------------------------------------------------------
 
 void GameTypesSuite::ExerciseMapGroups(TestContext& context)
 {
@@ -655,10 +630,6 @@ void GameTypesSuite::ExercisePerMap(TestContext& context, const char* map_name)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Flags: set to the value just read, so the state ends as it began
-// -----------------------------------------------------------------------------
-
 void GameTypesSuite::ExerciseFlags(TestContext& context)
 {
 	context.Note("[IGameTypes] flags - each setter is given the value its getter just returned");
@@ -685,10 +656,6 @@ void GameTypesSuite::ExerciseFlags(TestContext& context)
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Skipped calls
-// -----------------------------------------------------------------------------
 
 void GameTypesSuite::NoteSkippedCalls(TestContext& context)
 {

@@ -3,21 +3,13 @@
 
 #include "core/Platform.h"
 
-/**
- * Keeps a CUtlVector's destructor from freeing its buffer on Windows.
- *
- * CUtlVector grows through tier0's UtlVectorMemory_Alloc (the engine heap) but
- * releases with the plain CRT free() compiled into this plugin. On Linux both
- * resolve to the one glibc heap, so the destructor is fine. On Windows they
- * are different heaps: the free() corrupts the heap and the process dies with
- * a fast-fail that the SEH call guard cannot catch. The same applies to a
- * buffer the game filled in.
- *
- * Declare one right after the vector. Its destructor runs first, destroys the
- * elements (CUtlString frees through tier0, which is consistent), then on
- * Windows drops the buffer with Detach() - a few KB leaked per call, on
- * purpose. Elsewhere it does nothing, so Linux behaviour is unchanged.
- */
+// Keeps a CUtlVector's destructor from freeing its buffer on Windows. The vector grows
+// through tier0's UtlVectorMemory_Alloc (engine heap) but releases with the plugin's
+// CRT free(); on Windows these are different heaps, so free() corrupts the heap and
+// the process dies with a fast-fail the SEH guard cannot catch. Same for a buffer the
+// game filled in. On Linux both resolve to the glibc heap.
+// Declare right after the vector: the destructor destroys the elements (CUtlString
+// frees through tier0), then on Windows Detach()es the buffer, leaking it on purpose.
 template <typename TVector>
 class UtlVectorGuard
 {

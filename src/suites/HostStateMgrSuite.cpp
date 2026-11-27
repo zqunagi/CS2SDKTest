@@ -31,10 +31,6 @@ const char* TierName(AppSystemTier_t tier)
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool HostStateMgrSuite::Acquire(TestContext& context)
 {
 	manager_ = static_cast<IHostStateMgr*>(
@@ -66,10 +62,6 @@ void HostStateMgrSuite::ExerciseCalls(TestContext& context)
 	ExerciseRequests(context);
 	InspectManager(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots
-// -----------------------------------------------------------------------------
 
 void HostStateMgrSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -138,10 +130,6 @@ void HostStateMgrSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  Requests - every IHostStateMgr method queues a state change
-// -----------------------------------------------------------------------------
-
 void HostStateMgrSuite::ExerciseRequests(TestContext& context)
 {
 	context.Note("[IHostStateMgr] every method queues a host state transition and none has a "
@@ -163,10 +151,6 @@ void HostStateMgrSuite::ExerciseRequests(TestContext& context)
 	context.SkipCall("IHostStateMgr::unk002", "unidentified slot; calling it blind is not safe");
 }
 
-// -----------------------------------------------------------------------------
-//  CHostStateMgr / CHostStateRequest layout
-// -----------------------------------------------------------------------------
-
 void HostStateMgrSuite::InspectManager(TestContext& context)
 {
 	// The interface pointer is the CHostStateMgr: IHostStateMgr is its first base.
@@ -180,9 +164,7 @@ void HostStateMgrSuite::InspectManager(TestContext& context)
 	StructInspector inspect(context, "CHostStateMgr", mgr, sizeof(CHostStateMgr));
 	inspect.Pointer("m_PendingRequest",       offsetof(CHostStateMgr, m_PendingRequest));
 	inspect.Pointer("m_CurrentRequest",       offsetof(CHostStateMgr, m_CurrentRequest));
-	// One LoopModeInfo_t per HostStateLoopModeType_t (idle, game, SourceTV
-	// relay): a name and the options KeyValues. The SDK used to name the six
-	// fields separately; the offsets are the same.
+// One LoopModeInfo_t (name, options KeyValues) per HostStateLoopModeType_t.
 	static_assert(HOST_STATE_LOOP_MODE_COUNT == 3, "the loop mode names below cover three modes");
 	static const char* const kLoopModeNames[HOST_STATE_LOOP_MODE_COUNT] = {
 		"idle", "game", "sourcetv_relay"
@@ -213,10 +195,7 @@ void HostStateMgrSuite::InspectManager(TestContext& context)
 		context.Fail("m_QueuedRequests count is %d", queued);
 	}
 
-	// One CHostStateRequest section, from whichever request is reachable: the
-	// current one if the engine is in a state, else the pending one, else the
-	// head of the queue. A second section for the same type would be a duplicate
-	// registration.
+// One CHostStateRequest section from whichever request is reachable: current, else pending, else head of the queue.
 	const CHostStateRequest* request = mgr->m_CurrentRequest;
 	if (request == nullptr)
 	{

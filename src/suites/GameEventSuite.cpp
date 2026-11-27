@@ -22,17 +22,8 @@ namespace cs2st
 namespace
 {
 
-// ---- the IGameEventManager2 hunt --------------------------------------------
-
-/**
- * Every version string this interface has ever answered to, asked of every
- * loaded module.
- *
- * s2sdk's cs2 branch supplies no constant for it, so there is nothing to
- * #include here - these are written out, with where each one comes from, so a
- * reader can tell a researched guess from a hopeful one. The list is cheap to
- * extend and costs one CreateInterface call per module per entry.
- */
+// Every version string IGameEventManager2 has answered to, asked of every loaded module. s2sdk's cs2 branch has no
+// constant for it; provenance says where each one comes from.
 struct ManagerVersionProbe
 {
 	const char* version;
@@ -47,13 +38,8 @@ const ManagerVersionProbe kManagerVersions[] = {
 	                          "the shape CS2 uses for its sibling, GameEventSystemServerV001"},
 };
 
-/**
- * One row per IGameEventManager2 method.
- *
- * `reason` is why the method is not called even when an instance is in hand;
- * null means it is called explicitly. Both branches - instance or not - walk
- * this table, so no method can quietly fall out of the log.
- */
+// One row per IGameEventManager2 method; `reason` is why it is not called even with an instance in hand (null: called).
+// Both branches walk this table so no method falls out of the log.
 struct MethodAccount
 {
 	const char* method;
@@ -97,18 +83,8 @@ const MethodAccount kManagerMethods[] = {
 	{"IGameEventManager2::HasEventDescriptor", nullptr},
 };
 
-/**
- * IGameEvent's surface, listed rather than summarised.
- *
- * None of it is reachable: the only way to get an IGameEvent is
- * IGameEventManager2::CreateEvent, and this build has no manager. Listing the
- * methods one per row is the difference between "checked, nothing to do" and
- * "nobody ever looked" - and this is the set a CS2 update would break for every
- * plugin that reads event fields, so it is worth keeping visible.
- *
- * Overloads carry their distinguishing parameter, because they are separate
- * vtable slots and can drift apart.
- */
+// IGameEvent's surface, one row per method: only reachable via IGameEventManager2::CreateEvent, and this build has no
+// manager. Overloads carry their distinguishing parameter because they are separate vtable slots.
 const char* const kGameEventMethods[] = {
 	"IGameEvent::~IGameEvent",
 	"IGameEvent::GetName",
@@ -146,23 +122,20 @@ const char* const kGameEventMethods[] = {
 	"IGameEvent::GetDataKeys",
 };
 
-/** IGameEventListener2 is two slots and needs the manager to be registered. */
+// IGameEventListener2 is two slots and needs the manager to be registered.
 const char* const kGameEventListenerMethods[] = {
 	"IGameEventListener2::~IGameEventListener2",
 	"IGameEventListener2::FireGameEvent",
 };
-
-// ---- the messages a game event travels inside -------------------------------
 
 struct EventMessageProbe
 {
 	const char* name;
 	const char* what;
 
-	/** The one whose descriptor gets inspected and whose methods get called. */
 	bool primary;
 
-	/** The id libserver registers it under (CS2 b26087496), or -1 when not known. */
+	// The id libserver registers it under (CS2 b26087496), or -1 when not known.
 	int id;
 };
 
@@ -175,20 +148,13 @@ const EventMessageProbe kEventMessages[] = {
 	 "the per-client subscription bitfield", false, -1},
 };
 
-/**
- * Prefix shared by the three above, so the partial lookup gets a string that is
- * a genuine prefix rather than a substring - "partial" is not defined anywhere
- * in the SDK, and a substring match is the more optimistic of the two readings.
- */
+// Shared prefix of the three above, a genuine prefix rather than a substring: "partial" is undefined in the SDK.
 constexpr const char* kEventMessagePartial = "CMsgSource1Legacy";
 
-/** A message name nothing will ever register, so null is the only right answer. */
+// A message name nothing registers, so null is the only right answer.
 constexpr const char* kNoSuchMessage = "CMsgCs2SdkTestNoSuchMessage";
 
-/** Event every CS2 build has had; used only as a lookup key. */
 constexpr const char* kProbeEventName = "player_death";
-
-// ---- small helpers ----------------------------------------------------------
 
 const char* TierName(AppSystemTier_t tier)
 {
@@ -204,12 +170,8 @@ const char* TierName(AppSystemTier_t tier)
 	}
 }
 
-/**
- * NetChannelBufType_t is an int8 enum with exactly four values, which makes it
- * the cheapest signature check in this suite: it is the last argument of
- * PostEventAbstract, so it is the first thing to turn into nonsense if an
- * argument is inserted ahead of it.
- */
+// NetChannelBufType_t is an int8 enum with four values and the last argument of PostEventAbstract, so it is the first
+// to turn to nonsense if an argument is inserted ahead of it.
 const char* BufTypeName(NetChannelBufType_t type)
 {
 	switch (type)
@@ -222,14 +184,8 @@ const char* BufTypeName(NetChannelBufType_t type)
 	}
 }
 
-/**
- * Renders the recipient arguments of PostEventAbstract without dereferencing
- * anything that has not been vetted.
- *
- * The SDK documents nClientCount == -1 with a null pointer as "everyone", and
- * otherwise a real count against a uint64 bitmask. Anything else is a shifted
- * argument list, not an unusual broadcast.
- */
+// The SDK documents nClientCount == -1 with a null pointer as "everyone", otherwise a real count against a uint64
+// bitmask; anything else is a shifted argument list. Nothing unvetted is dereferenced.
 void DescribeRecipients(int client_count, const uint64* clients, char* out, std::size_t size)
 {
 	if (client_count == -1 && clients == nullptr)
@@ -252,16 +208,8 @@ void DescribeRecipients(int client_count, const uint64* clients, char* out, std:
 		static_cast<unsigned long long>(clients[0]));
 }
 
-/**
- * Renders the payload pointer, plus the one field of CNetMessage that can be
- * read without walking into the protobuf behind it.
- *
- * GetMargin() is an inline load of a float member, not a virtual call - the
- * same class of read as CCommand::ArgC() in the clients suite. The value itself
- * is not judged: CNetMessage's constructor is deleted and the SDK's own comment
- * calls the declaration a stub, so a message the engine never set a margin on
- * holds whatever was there.
- */
+// GetMargin() is an inline load of a float member, not a virtual call. Not judged: CNetMessage's constructor is deleted
+// and the SDK calls the declaration a stub, so an unset margin holds whatever was there.
 void DescribeNetMessage(const CNetMessage* data, char* out, std::size_t size)
 {
 	if (data == nullptr)
@@ -279,10 +227,6 @@ void DescribeNetMessage(const CNetMessage* data, char* out, std::size_t size)
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool GameEventSuite::Acquire(TestContext& context)
 {
@@ -311,9 +255,8 @@ bool GameEventSuite::Acquire(TestContext& context)
 			static_cast<void*>(event_system_), GAMEEVENTSYSTEM_INTERFACE_VERSION);
 	}
 
-	// Silent here; ReportManagerProbe prints a row per candidate under the fault
-	// guard. This pass only queries, so Acquire stays free of engine calls that
-	// need one, and still knows whether a manager turned up.
+	// Silent: ReportManagerProbe prints a row per candidate under the fault guard, so Acquire makes no engine call that
+	// needs one.
 	manager_ = nullptr;
 	manager_version_ = nullptr;
 	manager_module_.clear();
@@ -331,10 +274,7 @@ bool GameEventSuite::Acquire(TestContext& context)
 		}
 	}
 
-	// Either half is enough to be worth running. A suite that disappears from
-	// the log reads exactly like a suite nobody ever wrote, and "IGameEventSystem
-	// stopped answering its version string" is precisely the kind of update
-	// damage this plugin exists to name.
+	// Either half is enough to run: a suite that vanishes from the log reads like one nobody wrote.
 	return event_system_ != nullptr || manager_ != nullptr;
 }
 
@@ -359,10 +299,6 @@ void GameEventSuite::ExerciseCalls(TestContext& context)
 	ExerciseGameEventManager(context);
 	AccountForGameEvent(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
 
 void GameEventSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -432,13 +368,7 @@ void GameEventSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  IGameEventSystem
-//
-//  Ten methods, of which nine either send an event or edit the engine's
-//  registry. The one that only asks is called; the other nine are listed with
-//  what they would do.
-// -----------------------------------------------------------------------------
+// Of the ten methods, nine send an event or edit the engine's registry; only the read-only one is called.
 
 void GameEventSuite::ExerciseEventSystem(TestContext& context)
 {
@@ -448,12 +378,8 @@ void GameEventSuite::ExerciseEventSystem(TestContext& context)
 		const CEntityIndex source = event_system_->GetEventSource();
 		const int index = source.Get();
 
-		// Reported, not judged. CEntityIndex wraps a plain int and the SDK
-		// promises it no range, so the only honest thing is to print it and say
-		// what shape a sane answer has: -1 outside a dispatch, otherwise an
-		// entity index below MAX_EDICTS. Turning that into a Fail would be
-		// encoding a semantic guess, which is how this project gets false
-		// alarms it then learns to ignore.
+		// Reported, not judged: CEntityIndex wraps a plain int with no promised range. A sane answer is -1 outside a
+		// dispatch, otherwise an entity index below MAX_EDICTS.
 		const bool shaped_like_an_index = (index == -1) || (index >= 0 && index < MAX_EDICTS);
 		context.Detail("-> %d%s", index,
 			shaped_like_an_index ? "" : "  (outside [-1, MAX_EDICTS); not an entity index)");
@@ -480,14 +406,7 @@ void GameEventSuite::ExerciseEventSystem(TestContext& context)
 		"throws away events the engine has not delivered yet");
 }
 
-// -----------------------------------------------------------------------------
-//  The message registry, reached through INetworkMessages
-//
-//  Everything IGameEventSystem takes is a NetMessageInfo_t*, and the
-//  only read-only way to obtain one by name is INetworkMessages. It is used
-//  here the way the clients suite uses IVEngineServer2 for maxClients: as a
-//  tool. Its own coverage is docs/TEST_TARGETS.md #8 and is not attempted.
-// -----------------------------------------------------------------------------
+// Every IGameEventSystem argument is a NetMessageInfo_t*, and INetworkMessages is the only read-only way to get one by name.
 
 void GameEventSuite::ResolveEventMessages(TestContext& context)
 {
@@ -529,8 +448,7 @@ void GameEventSuite::ResolveEventMessages(TestContext& context)
 	}
 
 	CS2ST_CALL(context, "INetworkMessages::FindNetworkMessage (nonexistent name)", {
-		// A matcher that only ever says yes is as broken as one that only ever
-		// says no, and this is the half that costs nothing to check.
+		// A matcher that only ever says yes is as broken as one that only says no.
 		NetMessageInfo_t* message = messages->FindNetworkMessage(kNoSuchMessage);
 		context.Detail("-> %p for \"%s\"", static_cast<void*>(message), kNoSuchMessage);
 		if (message != nullptr)
@@ -540,17 +458,12 @@ void GameEventSuite::ResolveEventMessages(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::FindNetworkMessagePartial", {
-		// The second entry point to the same registry. It is allowed to return
-		// any of the three Source1Legacy messages, so the check is that it
-		// returns one of them at all - not which.
+		// May return any of the three Source1Legacy messages; the check is that it returns one of them.
 		NetMessageInfo_t* message = messages->FindNetworkMessagePartial(kEventMessagePartial);
 		context.Detail("-> %p for \"%s\"", static_cast<void*>(message), kEventMessagePartial);
 		if (message == nullptr && legacy_event_message_ != nullptr)
 		{
-			// Suspect, not Fail: what "partial" means is nowhere in the SDK, so
-			// the two entry points disagreeing might be a prefix-vs-substring
-			// difference rather than a broken registry. Still printed, because
-			// this is the call plugins use to find messages by fragment.
+			// Suspect: "partial" is undefined in the SDK, so disagreement may be prefix-vs-substring.
 			context.Suspect("the exact-name lookup found a Source1Legacy message "
 			                "but the partial lookup found none");
 		}
@@ -564,9 +477,7 @@ void GameEventSuite::ResolveEventMessages(TestContext& context)
 		return;
 	}
 
-	// The registry entry is the descriptor itself since the SDK replaced
-	// INetworkMessageInternal with NetMessageInfo_t, so the entry's own rows
-	// live with the descriptor's in InspectNetMessageInfo below.
+	// The registry entry is the descriptor itself; its rows live in InspectNetMessageInfo.
 	context.Note("[NetMessageInfo_t] on the CMsgSource1LegacyGameEvent registry entry");
 
 	CS2ST_CALL(context, "NetMessageInfo_t::GetName", {
@@ -583,15 +494,8 @@ void GameEventSuite::ResolveEventMessages(TestContext& context)
 		"NetworkMessagesSuite covers the allocate-and-delete pair");
 }
 
-// -----------------------------------------------------------------------------
-//  NetMessageInfo_t - the descriptor behind a game event
-//
-//  This is the "event description structure" worth looking at: it is what the
-//  engine consults to decide a game event's id, group, channel and reliability.
-//  The SDK folded IProtobufBinding into it, so there is no second vtable to
-//  read the same facts down any more; the oracles are the registry's group
-//  table and the buffer-type enum instead.
-// -----------------------------------------------------------------------------
+// The descriptor the engine consults for a game event's id, group, channel and reliability; the oracles are the
+// registry's group table and the buffer-type enum.
 
 void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 {
@@ -602,31 +506,23 @@ void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 		return;
 	}
 
-	// The registry entry is the descriptor.
 	NetMessageInfo_t* info = legacy_event_message_;
 
 	context.Note("[NetMessageInfo_t] struct layout - %p, %zu bytes as the SDK declares it",
 		static_cast<void*>(info), sizeof(NetMessageInfo_t));
 
-	// One inspector, one declaring struct. NetMessageInfo_t has no base, so
-	// there is only this pass. Offsets come from offsetof() on purpose - the
-	// point is to compare the layout the SDK *assumes* against the memory the
-	// engine handed over, so the assumption has to be computed from the header.
+	// offsetof() on purpose: compare the layout the SDK assumes against the memory the engine handed over.
 	StructInspector inspect(context, "NetMessageInfo_t", info, sizeof(NetMessageInfo_t));
 
-	// Declaration order. CUtlString's whole representation is one char*, so the
-	// string check applies to the member directly: plausible pointer, printable,
-	// terminated.
+	// CUtlString is one char*, so the string check applies to the member directly.
 	inspect.String ("m_szName",            offsetof(NetMessageInfo_t, m_szName));
-	// A function pointer into the engine's code. Pointer() demands alignment,
-	// which code addresses do not promise, so it is recorded as raw bytes; the
-	// allocation row in NetworkMessagesSuite calls through it.
+	// A function pointer into engine code: Pointer() demands alignment, which code addresses do not promise, so it is
+	// recorded as raw bytes; the allocation row in NetworkMessagesSuite calls through it.
 	inspect.Raw    ("m_pfnAllocateMessage",
 	                                       offsetof(NetMessageInfo_t, m_pfnAllocateMessage),
 	                                       sizeof(NetMessageAllocateFn));
 	inspect.String ("m_szGroup",           offsetof(NetMessageInfo_t, m_szGroup));
-	// int / uint8 fields: the inspector has no judgement to offer on a plain
-	// integer id, so they are reported as raw bytes at their declared widths.
+	// Plain integer ids: no judgement, reported as raw bytes at their declared widths.
 	inspect.Raw    ("m_MessageId",         offsetof(NetMessageInfo_t, m_MessageId),
 	                                       sizeof(NetworkMessageId));
 	inspect.Int32  ("m_nCategories",       offsetof(NetMessageInfo_t, m_nCategories));
@@ -634,11 +530,9 @@ void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 	                                       offsetof(NetMessageInfo_t, m_nRequiredHandlerCategories));
 	inspect.Raw    ("m_GroupId",           offsetof(NetMessageInfo_t, m_GroupId),
 	                                       sizeof(NetworkGroupId));
-	// m_nBufType:5, m_bCannotBeNetworked:1, m_bOkayToRedispatch:1 and m_bExcludeFromMessageStats:1
-	// share one byte. offsetof() cannot name a bitfield (C2618), so the byte is
-	// addressed relative to m_GroupId, the last ordinary member before it. The
-	// redispatch flag used to be a plain bool with a 0-or-1 probe of its own; as
-	// a bit it is read through the accessor below instead.
+	// m_nBufType:5, m_bCannotBeNetworked:1, m_bOkayToRedispatch:1 and m_bExcludeFromMessageStats:1 share one byte.
+	// offsetof() cannot name a bitfield (C2618), so the byte is addressed relative to m_GroupId, the last ordinary
+	// member before it; the flags are read through accessors.
 	inspect.Raw    ("m_nBufType/m_bCannotBeNetworked/m_bOkayToRedispatch/m_bExcludeFromMessageStats (packed byte)",
 	                                       offsetof(NetMessageInfo_t, m_GroupId) + 1,
 	                                       sizeof(uint8));
@@ -646,7 +540,6 @@ void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 	inspect.Summarize();
 	inspect.HexDump();
 
-	// ---- the accessors, against the registry's own tables ----------------------
 
 	INetworkMessages* messages = static_cast<INetworkMessages*>(
 		context.QueryInterface("networksystem", NETWORKMESSAGES_INTERFACE_VERSION));
@@ -663,12 +556,8 @@ void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 	else
 	{
 		CS2ST_CALL(context, "NetMessageInfo_t::GetGroupName", {
-			// The group name the descriptor stores by value against the group
-			// table indexed by the descriptor's own group id: two descriptions of
-			// one fact that share no code. Suspect rather than Fail on a mismatch
-			// - the SDK never says the descriptor's copy comes from the table,
-			// and inventing that contract is how this project has produced false
-			// alarms before.
+			// Descriptor's by-value group name against the group table at its own group id: two descriptions of one fact
+			// with no shared code. Suspect: the SDK never says the copy comes from the table.
 			const char* stored = info->GetGroupName();
 			const NetworkGroupId group_id = info->GetGroupId();
 			const char* from_table = messages->GetNetworkGroupName(group_id);
@@ -697,8 +586,7 @@ void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 		context.Detail("-> 0x%x (required-handler categories 0x%x)", categories, required);
 		if ((required & ~categories) != 0)
 		{
-			// The SDK's own note: associating a category with bRequireHandler
-			// ORs it into both fields, so the second is a subset of the first.
+			// SDK note: associating a category with bRequireHandler ORs it into both fields, so the second is a subset.
 			context.Suspect("a category requires a handler but is not in the "
 			                "message's category mask");
 		}
@@ -718,8 +606,7 @@ void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 		context.Detail("-> %s", cannot ? "true" : "false");
 		if (cannot)
 		{
-			// A game event exists to be sent to clients; one marked never
-			// networked has been read at the wrong offset or the flag moved.
+			// A game event exists to be sent to clients; never-networked means a wrong offset or a moved flag.
 			context.Suspect("the game event message is marked as never sent over "
 			                "the network");
 		}
@@ -730,15 +617,10 @@ void GameEventSuite::InspectNetMessageInfo(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "NetMessageInfo_t::ExcludeFromMessageStats", {
-		// Set when the message was registered without a signon group; reported,
-		// not judged, since either value is legal.
+		// Set when registered without a signon group; either value is legal.
 		context.Detail("-> %s", info->ExcludeFromMessageStats() ? "true" : "false");
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  IGameEventManager2
-// -----------------------------------------------------------------------------
 
 void GameEventSuite::ReportManagerProbe(TestContext& context)
 {
@@ -786,9 +668,7 @@ void GameEventSuite::ExerciseGameEventManager(TestContext& context)
 {
 	if (manager_ == nullptr)
 	{
-		// One row per method rather than one row for the interface. A reader has
-		// to be able to tell "checked, nothing to do" from "nobody ever looked",
-		// and an absent row cannot say which.
+		// One row per method, so "checked, nothing to do" differs from "nobody looked".
 		for (const MethodAccount& entry : kManagerMethods)
 		{
 			context.UnavailableCall(entry.method,
@@ -809,16 +689,13 @@ void GameEventSuite::ExerciseGameEventManager(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IGameEventManager2::HasEventDescriptor", {
-		// Oracle: the two answers are the same fact asked twice. A descriptor
-		// that exists must have an id, and an id that resolves must have come
-		// from a descriptor.
+		// The two answers are one fact asked twice: a descriptor must have an id, a resolvable id must have a descriptor.
 		const bool has = manager_->HasEventDescriptor(kProbeEventName);
 		context.Detail("-> %s for \"%s\" (LookupEventId said %d)",
 			has ? "true" : "false", kProbeEventName, event_id);
 		if (has != (event_id >= 0))
 		{
-			// Suspect: the SDK does not say whether LookupEventId returns -1 for
-			// "no descriptor" or for "descriptor with no id assigned yet".
+			// Suspect: the SDK does not say whether LookupEventId returns -1 for "no descriptor" or "no id yet".
 			context.Suspect("one route says the descriptor exists and the other does not");
 		}
 	});

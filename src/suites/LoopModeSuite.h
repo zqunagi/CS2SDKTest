@@ -13,33 +13,22 @@ namespace cs2st
 {
 
 /**
- * ILoopMode / ILoopModeFactory.
+ * ILoopMode / ILoopModeFactory are not reachable through QueryInterface: the game DLL hands them to
+ * IEngineServiceMgr::RegisterLoopMode once at startup and the registry has no getter. The only surviving copy of the
+ * (name, factory, global-pointer) triples is the singly linked list iterated in the server module's
+ * CLoopModeRegistry::RegisterLoopModes. The suite scans the server module for that function (Linux only), decodes the
+ * list head from the RIP-relative `mov rbx, [rip+disp]` inside it, and walks the nodes (bounded). Node layout:
+ * { next, name, factory, ppGlobalPointer }; *ppGlobalPointer is the live ILoopMode while that loop is active.
  *
- * Neither interface is reachable through QueryInterface: the game DLL
- * implements them and hands them to IEngineServiceMgr::RegisterLoopMode once,
- * during startup, and the registry has no getter. The only copy of the
- * (name, factory, global-pointer) triples that outlives startup is the singly
- * linked list the server module iterates in CLoopModeRegistry::RegisterLoopModes.
- *
- * So the suite finds that list: it scans the server module for the registry
- * function (Linux only), decodes the RIP-relative address of the list head from
- * the `mov rbx, [rip+disp]` inside it, and walks the nodes (bounded). Each
- * node is { next, name, factory, ppGlobalPointer }; *ppGlobalPointer is the
- * live ILoopMode while that loop is the active one.
+ * Node layout and signature are reverse-engineered from the 2026-11 Linux libserver.so, not from the SDK; on a
+ * mismatch the suite reports it and calls nothing.
  *
  * Oracles:
- *  - when the registration has no global pointer, the instance comes from the
- *    engine's own loop object, checked by its factory matching the registration;
- *  - the registered name for the active loop equals
- *    IEngineServiceMgr::GetActiveLoopName, and only that node has a live
+ *  - without a global pointer, the instance comes from the engine's own loop object, matched by factory;
+ *  - the active loop's registered name equals IEngineServiceMgr::GetActiveLoopName, and only that node has a live
  *    ILoopMode (Suspect);
  *  - GetLoopModeType is inside LoopModeType_t (Fail);
- *  - the vtable slots line up: HandleInputEvent ignores an empty event, and
- *    AddViewsToSceneSystem hands back the buffer it was given.
- *
- * The node layout and the signature are reverse-engineered from the 2026-11
- * Linux libserver.so, not from the SDK; if they stop matching, the suite
- * reports that and calls nothing.
+ *  - HandleInputEvent ignores an empty event and AddViewsToSceneSystem returns the buffer it was given.
  */
 class LoopModeSuite : public ITestSuite
 {

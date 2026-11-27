@@ -1,19 +1,9 @@
-/**
- * Machine-readable results, written while the run is still going.
- *
- * Two files land in the output directory:
- *
- *   results.jsonl  append-only, one JSON object per line, flushed per line.
- *                  A `begin` line is written *before* each call and a `result`
- *                  line after it, so a `begin` with no matching `result` at the
- *                  end of the file names the call that took the process down.
- *   results.json   written once, when the sweep finishes. "completed": true is
- *                  the only thing that says the run ran to the end - a missing
- *                  file or a missing flag means the run is not to be trusted.
- *
- * The sink is inactive until Open() is called, so a TestContext used outside a
- * sweep (tests, hook installs) records nothing.
- */
+// results.jsonl: append-only, flushed per line. A `begin` line is written before each
+// call and a `result` line after, so a `begin` without `result` at the end names the
+// call that took the process down.
+// results.json: written once when the sweep finishes; "completed": true is the only
+// evidence the run reached the end.
+// Inactive until Open(), so a TestContext outside a sweep records nothing.
 
 #ifndef CS2SDKTEST_TESTKIT_RESULTSINK_H_
 #define CS2SDKTEST_TESTKIT_RESULTSINK_H_
@@ -34,31 +24,26 @@ class ResultSink
 public:
 	static ResultSink& Get();
 
-	/**
-	 * Overrides the output directory. Empty restores the default: CST_RESULT_DIR
-	 * when set, otherwise <home>/logs. Takes effect at the next Open().
-	 */
+	// Empty restores the default: CST_RESULT_DIR when set, otherwise <home>/logs.
+	// Takes effect at the next Open().
 	void SetDirectory(const std::string& directory) { directory_override_ = directory; }
 
-	/** Free-form label for what this run covers, e.g. "all" or a suite id. */
 	void SetScope(const std::string& scope) { scope_ = scope; }
 
-	/** Starts a fresh run: truncates results.jsonl and writes the header line. */
+	// Truncates results.jsonl and writes the header line.
 	bool Open();
 
 	bool active() const { return file_ != nullptr; }
 
-	/** A call is about to run. */
 	void Begin(const std::string& suite, const std::string& call);
 
-	/** A call finished (or was recorded without running). */
 	void Result(const std::string& suite, const std::string& call,
 		CallOutcome outcome, const std::string& detail, int source_line = 0);
 
-	/** Writes results.json with "completed": true and closes the jsonl. */
+	// Writes results.json with "completed": true and closes the jsonl.
 	void Finish(const RunTally& tally);
 
-	/** Closes without a summary; used when the run is abandoned. */
+	// Closes without a summary.
 	void Abort(const std::string& reason);
 
 	const std::string& json_path() const { return json_path_; }
@@ -71,7 +56,7 @@ private:
 		std::string outcome;
 		std::string detail;
 		long long ms = 0;
-		/** Source line of the CS2ST_CALL that produced it; 0 when not known. */
+		// Source line of the CS2ST_CALL; 0 when unknown.
 		int line = 0;
 	};
 

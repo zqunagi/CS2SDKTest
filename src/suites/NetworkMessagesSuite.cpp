@@ -20,18 +20,9 @@ namespace cs2st
 namespace
 {
 
-// ---- the probe messages ------------------------------------------------------
-//
-// Three registry entries every CS2 build has, chosen so the tables below stay
-// honest on a dedicated server: one with scalar-only protobuf fields (the
-// round-trip subject), one with sub-messages (the tables the engine ships
-// clients), and one whose protobuf class the SDK does not ship at all.
-//
-// The third is a finding in its own right: CMsgSource1LegacyGameEvent is
-// registered by the engine but declared in no .proto under s2sdk/common, so
-// the descriptor can be read but the payload cannot be walked. Every plugin
-// that fires a Source 1-style event holds the same line in its own copy of
-// this table.
+// Probe messages every CS2 build has: one with scalar-only protobuf fields (the round-trip subject), one with
+// sub-messages, and CMsgSource1LegacyGameEvent, which the engine registers but no .proto under s2sdk/common declares,
+// so its descriptor can be read but its payload cannot be walked.
 
 struct ProbeMessage
 {
@@ -48,8 +39,7 @@ struct ProbeMessage
 const ProbeMessage kProbeMessages[] = {
 	{"CNETMsg_Tick", "the per-tick message; scalar fields only, the round-trip subject", 4,
 	 nullptr},
-	// libengine2 (CS2 b26087496) has the protobuf class for this one but no
-	// CNetMessagePB binding for it; libserver registers id 207 as
+	// libengine2 (CS2 b26087496) has the protobuf class but no CNetMessagePB binding for it; libserver registers id 207 as
 	// CMsgSource1LegacyGameEvent instead, which is what a game event travels in.
 	{"CSVCMsg_GameEvent", "the networked form of a game event; sub-messages the engine "
 	                      "ships to clients", -1,
@@ -57,9 +47,7 @@ const ProbeMessage kProbeMessages[] = {
 	 "CMsgSource1LegacyGameEvent (id 207)"},
 	{"CMsgSource1LegacyGameEvent",
 	 "registered by the engine, declared in no .proto the SDK ships", 207, nullptr},
-	// svc_EncryptedData = 78 is this SDK revision's addition to the SVC_Messages
-	// range. Resolving it by name pins the registry entry without touching its
-	// payload: the message carries encrypted bytes, so there is nothing to walk.
+	// Resolving by name pins the registry entry without touching its payload (encrypted bytes).
 	{"CSVCMsg_EncryptedData",
 	 "new in this SDK revision (svc_EncryptedData = 78); payload is opaque "
 	 "encrypted bytes", 78,
@@ -75,15 +63,9 @@ constexpr const char* kPartialPrefix = "CNETMsg_Ti";
 /** The value planted in CNETMsg_Tick::tick before serialising. */
 constexpr std::uint32_t kRoundTripTickValue = 0x12345678u;
 
-// ---- bitbuf availability -----------------------------------------------------
-//
-// The round trip needs bf_write/bf_read. Their constructors live in
-// tier1/bitbuf.cpp, which no prebuilt library exports - tier0 contains exactly
-// two bitbuf-mentioning symbols, netadr_t::Serialize and netadr_t::Unserialize,
-// and neither is a constructor. The CS2SDKTEST_TIER1_BITBUF option compiles
-// that translation unit into s2sdk::tier1 (this suite is why it defaults to
-// ON); a build with it off reports the serialization methods as SKIP with this
-// reason rather than pretending to cover them.
+// bf_write/bf_read constructors live in tier1/bitbuf.cpp, which no prebuilt library exports (tier0 has only
+// netadr_t::Serialize / Unserialize). CS2SDKTEST_TIER1_BITBUF compiles that unit into s2sdk::tier1; with it off the
+// serialization methods are reported as SKIP.
 
 #if defined(CS2SDKTEST_WITH_BITBUF)
 	#define CS2ST_NETMSG_BITBUF 1
@@ -95,13 +77,9 @@ constexpr const char* kBitbufSkipReason =
 	"needs bf_write/bf_read; tier1/bitbuf.cpp is not in this build "
 	"(CS2SDKTEST_TIER1_BITBUF is off)";
 
-/**
- * Returns an engine-allocated message to the engine through its virtual
- * destructor. INetworkMessages::DeallocateNetMessageAbstract is gone from the
- * SDK, so this is the only way to free one. `delete` on a polymorphic pointer
- * runs the deleting destructor out of the message's own vtable, so the memory
- * goes back through the allocator the engine's code allocated it with.
- */
+// Returns an engine-allocated message through its virtual destructor (INetworkMessages::DeallocateNetMessageAbstract is
+// gone from the SDK): `delete` runs the deleting destructor from the message's own vtable, so the memory goes back
+// through the engine's allocator.
 void FreeNetMessage(TestContext& context, const char* what, CNetMessage* message)
 {
 	CS2ST_CALL(context, what, {
@@ -113,10 +91,6 @@ void FreeNetMessage(TestContext& context, const char* what, CNetMessage* message
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool NetworkMessagesSuite::Acquire(TestContext& context)
 {
 	messages_ = static_cast<INetworkMessages*>(
@@ -124,9 +98,7 @@ bool NetworkMessagesSuite::Acquire(TestContext& context)
 
 	if (messages_ == nullptr)
 	{
-		// The two failures say different things, and the second is the
-		// finding: a loaded networksystem that stopped answering the version
-		// string is update damage this plugin exists to name.
+		// The second failure is the finding: a loaded networksystem that stopped answering the version string.
 		const Module& module = context.GetModule("networksystem");
 		if (!module.IsValid())
 		{
@@ -149,10 +121,6 @@ bool NetworkMessagesSuite::Acquire(TestContext& context)
 	return true;
 }
 
-// -----------------------------------------------------------------------------
-//  ExerciseCalls
-// -----------------------------------------------------------------------------
-
 void NetworkMessagesSuite::ExerciseCalls(TestContext& context)
 {
 	tick_message_ = nullptr;
@@ -168,13 +136,7 @@ void NetworkMessagesSuite::ExerciseCalls(TestContext& context)
 	NoteSkippedWrites(context);
 }
 
-// -----------------------------------------------------------------------------
-//  ResolveMessages - the name half of the registry
-//
-//  Every later section needs a registry entry in hand. This resolves the
-//  probe messages through the two name-based entry points, because the whole
-//  suite leans on their agreement with the id-based ones below.
-// -----------------------------------------------------------------------------
+// The whole suite leans on the name-based entry points agreeing with the id-based ones below.
 
 void NetworkMessagesSuite::ResolveMessages(TestContext& context)
 {
@@ -187,10 +149,8 @@ void NetworkMessagesSuite::ResolveMessages(TestContext& context)
 			std::string("INetworkMessages::FindNetworkMessage(\"") + probe.name + "\")";
 
 		CS2ST_CALL(context, target, {
-			// Some builds key the registry as "CNETMsg_Tick [4]", so the bare
-			// name can miss an entry that is there; FindRegisteredMessage
-			// falls back to the id and the partial lookup, and checks the name
-			// of whatever they hand back.
+			// Some builds key the registry as "CNETMsg_Tick [4]", so the bare name can miss; FindRegisteredMessage falls back
+			// to the id and the partial lookup and checks the name of what they return.
 			const char* how = "";
 			NetMessageInfo_t* message =
 				FindRegisteredMessage(messages_, probe.name, probe.id, &how);
@@ -202,11 +162,8 @@ void NetworkMessagesSuite::ResolveMessages(TestContext& context)
 
 			if (message == nullptr)
 			{
-				// Suspect, not Fail: a build can legitimately drop a message
-				// type, and the row this leaves is the finding. Which messages
-				// each build registers is exactly what a diff across updates
-				// compares, so the value is in the row existing, not in a
-				// verdict attached to it.
+				// Suspect: a build can legitimately drop a message type; which messages each build registers is what a diff
+				// across updates compares.
 				if (probe.retired != nullptr)
 				{
 					context.Detail("not registered by this build (%s)", probe.retired);
@@ -224,9 +181,7 @@ void NetworkMessagesSuite::ResolveMessages(TestContext& context)
 	}
 
 	CS2ST_CALL(context, "INetworkMessages::FindNetworkMessage (nonexistent name)", {
-		// The negative half. A registry that only ever says yes is as broken
-		// as one that only ever says no, and this is the half that costs
-		// nothing to check.
+		// The negative half: a registry that only ever says yes is as broken as one that only says no.
 		NetMessageInfo_t* message = messages_->FindNetworkMessage(kNoSuchMessage);
 		context.Detail("-> %p for \"%s\"", static_cast<void*>(message), kNoSuchMessage);
 		if (message != nullptr)
@@ -243,10 +198,7 @@ void NetworkMessagesSuite::ResolveMessages(TestContext& context)
 		{
 			if (tick_message_ != nullptr)
 			{
-				// Suspect: what "partial" means is nowhere in the SDK, so the
-				// two entry points disagreeing might be prefix-vs-substring
-				// rather than a broken registry. Still printed - this is the
-				// call plugins use to find messages by fragment.
+				// Suspect: "partial" is undefined in the SDK, so disagreement may be prefix-vs-substring.
 				context.Suspect("the exact lookup found CNETMsg_Tick but the partial "
 				                "lookup found nothing");
 			}
@@ -266,12 +218,7 @@ void NetworkMessagesSuite::ResolveMessages(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  ExerciseRegistryLookups - the id half of the registry
-//
-//  FindNetworkMessageById and the no-create form of FindOrCreateNetMessage
-//  are two more paths to the same table. Four paths, one entry.
-// -----------------------------------------------------------------------------
+// FindNetworkMessageById and the no-create form of FindOrCreateNetMessage are two more paths to the same table.
 
 void NetworkMessagesSuite::ExerciseRegistryLookups(TestContext& context)
 {
@@ -287,8 +234,7 @@ void NetworkMessagesSuite::ExerciseRegistryLookups(TestContext& context)
 		return;
 	}
 
-	// The registry entry is the descriptor itself: NetMessageInfo_t replaced
-	// INetworkMessageInternal, so there is no separate descriptor fetch to make.
+	// The registry entry is the descriptor itself (NetMessageInfo_t); no separate descriptor fetch.
 	NetMessageInfo_t* info = tick_message_;
 	const int message_id = static_cast<int>(info->m_MessageId);
 
@@ -308,8 +254,7 @@ void NetworkMessagesSuite::ExerciseRegistryLookups(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::FindNetworkMessageById (unused id)", {
-		// Sounding the id space from the top: the SDK promises no count API
-		// and no bound, and 40000 is far above any plausible message count.
+		// Sounding the id space from the top: the SDK promises no count API or bound; 40000 is far above any plausible count.
 		const int unused_id = 40000;
 		NetMessageInfo_t* by_id = messages_->FindNetworkMessageById(unused_id);
 		context.Detail("-> %p for id %d", static_cast<void*>(by_id), unused_id);
@@ -321,9 +266,7 @@ void NetworkMessagesSuite::ExerciseRegistryLookups(TestContext& context)
 		}
 	});
 
-	// FindOrCreateNetMessage used to have a bCreateIfNotFound=false form that
-	// served as a fourth read-only path to this table. The SDK dropped the
-	// parameter, so the method always creates; see NoteSkippedWrites.
+	// FindOrCreateNetMessage always creates (no bCreateIfNotFound parameter); see NoteSkippedWrites.
 
 	CS2ST_CALL(context, "INetworkMessages::GetNetMessageInfo", {
 		NetMessageInfo_t* via_registry = messages_->GetNetMessageInfo(tick_message_);
@@ -337,14 +280,8 @@ void NetworkMessagesSuite::ExerciseRegistryLookups(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  ExerciseBindingMatrix - NetMessageInfo_t's accessors, and the group tables
-//
-//  IProtobufBinding is gone: the descriptor carries its own name and allocator
-//  and answers through inline getters. What is left to cross-check is the
-//  descriptor against the registry's other tables - the group table, the
-//  buffer-type enum, the id the .proto assigns - and the protobuf the SDK ships.
-// -----------------------------------------------------------------------------
+// The descriptor carries its own name and allocator and answers through inline getters; it is cross-checked against
+// the registry's group table, the buffer-type enum, the id the .proto assigns, and the protobuf the SDK ships.
 
 void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 {
@@ -360,8 +297,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 
 	NetMessageInfo_t* info = tick_message_;
 
-	// NetMessageInfo_t's layout is registered by GameEventSuite (see
-	// scripts/list-struct-coverage.sh); it is read here, not re-inspected.
+	// NetMessageInfo_t's layout is inspected in GameEventSuite; here it is read, not re-inspected.
 
 	CS2ST_CALL(context, "NetMessageInfo_t::GetName", {
 		const char* name = info->GetName();
@@ -378,8 +314,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "NetMessageInfo_t::GetMessageId", {
-		// The id the .proto assigns (net_Tick = 4) against the id the engine
-		// registered the entry under: two sources that share no code.
+		// The id the .proto assigns (net_Tick = 4) against the id the engine registered it under: no shared code.
 		const int id = static_cast<int>(info->GetMessageId());
 		context.Detail("-> %d (the probe table expects %d)", id, kProbeMessages[0].id);
 		if (id != kProbeMessages[0].id)
@@ -390,8 +325,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "NetMessageInfo_t::GetGroupName", {
-		// Two paths to the group's name: the copy the descriptor keeps, and the
-		// registry's group table indexed by the descriptor's own group id.
+		// The copy the descriptor keeps against the registry's group table at the descriptor's own group id.
 		const char* stored = info->GetGroupName();
 		const NetworkGroupId group_id = info->GetGroupId();
 		const char* from_table = messages_->GetNetworkGroupName(group_id);
@@ -421,8 +355,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 		context.Detail("-> 0x%x (required-handler categories 0x%x)", categories, required);
 		if ((required & ~categories) != 0)
 		{
-			// The SDK's own note: associating a category with bRequireHandler
-			// ORs it into both fields, so the second is a subset of the first.
+			// SDK note: associating a category with bRequireHandler ORs it into both fields, so the second is a subset.
 			context.Suspect("a category requires a handler but is not in the "
 			                "message's category mask");
 		}
@@ -442,8 +375,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 		context.Detail("-> %s", cannot ? "true" : "false");
 		if (cannot)
 		{
-			// The per-tick message is sent to every client; one marked never
-			// networked has been read at the wrong offset or the flag moved.
+			// The per-tick message goes to every client; never-networked means a wrong offset or a moved flag.
 			context.Suspect("CNETMsg_Tick is marked as never sent over the network");
 		}
 	});
@@ -453,16 +385,13 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "NetMessageInfo_t::ExcludeFromMessageStats", {
-		// Set when the message was registered without a signon group; reported,
-		// not judged, since either value is legal.
+		// Set when registered without a signon group; either value is legal.
 		context.Detail("-> %s", info->ExcludeFromMessageStats() ? "true" : "false");
 	});
 
 	CS2ST_CALL(context, "CNETMsg_Tick::descriptor (generated header)", {
-		// The third, protobuf-side reading: what the SDK's .proto says, as
-		// this build compiled it. Read through the generated code's own
-		// Reflection surface so the row is computed from the same header the
-		// round trip uses, not from a number copied out of the .proto by hand.
+		// The protobuf-side reading: what the SDK's .proto says as compiled here, via the generated Reflection surface, not a
+		// hand-copied number.
 		const google::protobuf::Descriptor* descriptor = CNETMsg_Tick::descriptor();
 		context.Detail("-> \"%s\", %d fields, field 1 is \"%s\"",
 			descriptor->name().c_str(), descriptor->field_count(),
@@ -473,7 +402,6 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 		}
 	});
 
-	// ---- the group tables ---------------------------------------------------
 
 	CS2ST_CALL(context, "INetworkMessages::GetNetworkGroupCount", {
 		const int count = messages_->GetNetworkGroupCount();
@@ -486,10 +414,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::GetNetworkGroupName", {
-		// Group 0 is the first registered group, not "no group": ids are
-		// handed out as groups are created, and the default group every build
-		// has is registered first. Id 0 therefore has a right answer on every
-		// build, which makes it the safe row.
+		// Group 0 is the first registered group (the default group every build has), so id 0 has a right answer.
 		const char* name = messages_->GetNetworkGroupName(0);
 		context.Detail("-> \"%s\" for group id 0", name != nullptr ? name : "(null)");
 		if (name == nullptr)
@@ -501,13 +426,10 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 	CS2ST_CALL(context, "INetworkMessages::GetNetworkGroupName (unused group)", {
 		const char* name = messages_->GetNetworkGroupName(255);
 		context.Detail("-> \"%s\" for group id 255", name != nullptr ? name : "(null)");
-		// 255 is the invalid group id, and this build names it "Invalid"; that
-		// is the engine's own answer for it, so it counts alongside null/"".
+		// 255 is the invalid group id; this build names it "Invalid", which counts alongside null/"".
 		if (name != nullptr && name[0] != '\0' && std::strcmp(name, "Invalid") != 0)
 		{
-			// Suspect: the SDK does not say whether an unknown group id
-			// returns null or the empty string; any other name is the
-			// surprise on either reading.
+			// Suspect: the SDK does not say whether an unknown group id returns null or the empty string.
 			context.Suspect("group id 255 answered with a name");
 		}
 	});
@@ -519,9 +441,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::FindNetworkGroup", {
-		// bCreateIfNotFound defaults to false, so this stays read-only, and
-		// the name fed in is the one the previous call just handed out - so
-		// this is a lookup whose answer is already known.
+		// bCreateIfNotFound defaults to false (read-only); the name fed in is the one the previous call returned.
 		const char* group_zero_name = messages_->GetNetworkGroupName(0);
 		if (group_zero_name == nullptr)
 		{
@@ -532,8 +452,7 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 		context.Detail("-> id %d for \"%s\"", static_cast<int>(found), group_zero_name);
 		if (found != 0)
 		{
-			// That the first id is 0 is an assumption; the finding is that
-			// name -> id -> name has to close, so a mismatch is Suspect.
+			// That the first id is 0 is an assumption; name -> id -> name has to close, so a mismatch is Suspect.
 			context.Suspect("group 0's name did not round-trip to id 0");
 		}
 	});
@@ -552,18 +471,9 @@ void NetworkMessagesSuite::ExerciseBindingMatrix(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  ExerciseAllocation - the engine's allocator, and the offset oracle
-//
-//  SDK note: CNetMessagePB here is a *stub* over the engine's real class
-//  ("AMNOTE: This is a stub class over real CNetMessagePB!", inetworkmessages.h).
-//  Every s2sdk-cs2 plugin nonetheless writes through ToPB<T>() - the stub's
-//  layout is the ecosystem's working ABI assumption. This section measures
-//  that assumption before anything writes through it: the engine's own
-//  AsProto() says where it thinks the protobuf sub-object starts, our
-//  ToPB<T>() says where this build's compiler puts it, and the round trip
-//  only writes if the two agree.
-// -----------------------------------------------------------------------------
+// CNetMessagePB here is a stub over the engine's real class ("AMNOTE: This is a stub class over real CNetMessagePB!",
+// inetworkmessages.h), yet plugins write through ToPB<T>(). The engine's AsProto() gives where it puts the protobuf
+// sub-object, ToPB<T>() where this build's compiler puts it; the round trip only writes if the two agree.
 
 void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 {
@@ -582,8 +492,7 @@ void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 	CNetMessage* copy = nullptr;
 
 	CS2ST_CALL(context, "NetMessageInfo_t::AllocateMessage", {
-		// The descriptor calls its own function pointer; a null one is a
-		// crash waiting for the caller, so it is checked first.
+		// The descriptor calls its own function pointer; a null one would crash, so it is checked first.
 		if (tick_message_->m_pfnAllocateMessage == nullptr)
 		{
 			context.Fail("the registry entry has no allocator function");
@@ -603,12 +512,10 @@ void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 		return;
 	}
 
-	// ---- the offset oracle, before any write --------------------------------
 
 	CS2ST_CALL(context, "CNetMessage::AsProto", {
 		void* engine_proto = allocated->AsProto();
-		// Derived-to-base through this build's stub layout: the compiler
-		// applies the same offset a write through ToPB would.
+		// Derived-to-base through this build's stub layout: the offset a write through ToPB would apply.
 		CNETMsg_Tick* local_proto = allocated->ToPB<CNETMsg_Tick>();
 		context.Detail("-> engine %p, this build %p", engine_proto,
 			static_cast<void*>(local_proto));
@@ -622,9 +529,8 @@ void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 			proto_offsets_agree_ = (engine_proto == static_cast<void*>(local_proto));
 			if (!proto_offsets_agree_)
 			{
-				// Not merely Suspect-and-carry-on: the round trip below refuses
-				// to write through the stub until this passes, because a write
-				// at the wrong offset lands in some other engine object.
+				// The round trip refuses to write through the stub until this passes: a wrong offset lands in another engine
+				// object.
 				context.Suspect("the engine reaches the protobuf at a different "
 				                "address than this build computes; the round trip "
 				                "will not write through the stub");
@@ -633,17 +539,13 @@ void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "CNetMessage::AsProto2", {
-		// The second accessor, unidentified in the SDK. Printed only; on the
-		// real class it may return the same sub-object, a different one, or
-		// an interior pointer, and none of those readings is promised.
+		// The second accessor is unidentified in the SDK; printed only (same sub-object, another one, or an interior pointer).
 		void* as_proto2 = allocated->AsProto2();
 		context.Detail("-> %p", as_proto2);
 	});
 
 	CS2ST_CALL(context, "CNetMessage::GetNetMessage", {
-		// The registry entry an allocated message carries, against the entry
-		// it was allocated through: an oracle the engine cannot get wrong
-		// twice, because both sides of it come out of the engine.
+		// The entry an allocated message carries against the entry it was allocated through; both come from the engine.
 		NetMessageInfo_t* entry = allocated->GetNetMessage();
 		context.Detail("-> %p (allocated through %p)",
 			static_cast<void*>(entry), static_cast<void*>(tick_message_));
@@ -659,8 +561,7 @@ void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "CNetMessage::GetMessageId", {
-		// Two routes to the same id: the message's own vtable and the
-		// descriptor the registry handed out.
+		// Two routes to the same id: the message's own vtable and the descriptor from the registry.
 		const NetworkMessageId id = allocated->GetMessageId();
 		context.Detail("-> %d (descriptor says %d)", static_cast<int>(id),
 			static_cast<int>(tick_message_->GetMessageId()));
@@ -671,18 +572,13 @@ void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "CNetMessage::GetMargin", {
-		// A plain load of an inline float member, not a virtual call - the
-		// same class of read as CCommand::ArgC() in the clients suite. The
-		// value is not judged: CNetMessage's constructor is deleted and the
-		// SDK calls its own declaration a stub, so a fresh allocation holds
-		// whatever the allocator left there.
+		// An inline float load, not a virtual call; not judged (CNetMessage's constructor is deleted and the SDK calls the
+		// declaration a stub, so a fresh allocation holds allocator leftovers).
 		context.Detail("-> %.3f", static_cast<double>(allocated->GetMargin()));
 	});
 
 	CS2ST_CALL(context, "CNetMessage::CopyConstruct", {
-		// The message's own copy path: a nullary copy, the source being the
-		// object it is called on. INetworkMessages used to offer a registry
-		// helper for the same job; it is gone, so this is the only copy route.
+		// The message's own nullary copy: the only copy route.
 		copy = allocated->CopyConstruct();
 		context.Detail("-> %p (copy of %p)", static_cast<void*>(copy),
 			static_cast<void*>(allocated));
@@ -707,15 +603,8 @@ void NetworkMessagesSuite::ExerciseAllocation(TestContext& context)
 	allocated = nullptr;
 }
 
-// -----------------------------------------------------------------------------
-//  ExerciseRoundTrip - plant a value, serialise, read back
-//
-//  The deepest oracle in the suite. The chain is: allocate an engine-owned
-//  CNETMsg_Tick, set tick through the generated protobuf accessor, serialise
-//  through INetworkMessages, and read the value back through two unserialize
-//  entry points. A protobuf descriptor change breaks this before it breaks
-//  anything a plugin would notice by other means.
-// -----------------------------------------------------------------------------
+// Chain: allocate an engine-owned CNETMsg_Tick, set tick through the generated accessor, serialise through
+// INetworkMessages, read the value back through two unserialize entry points.
 
 void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 {
@@ -736,7 +625,6 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 	CNetMessage* typed_target = nullptr;
 	CNetMessage* from_stream = nullptr;
 
-	// ---- allocate and fill --------------------------------------------------
 
 	CS2ST_CALL(context, "NetMessageInfo_t::AllocateMessage (round trip)", {
 		message = tick_message_->AllocateMessage();
@@ -752,9 +640,7 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 
 	if (!proto_offsets_agree_)
 	{
-		// Measured one section up. The write is refused rather than risked:
-		// a stub-layout mismatch means set_tick lands outside the protobuf,
-		// in whatever engine object follows it.
+		// Refused rather than risked: a stub-layout mismatch puts set_tick outside the protobuf, in the next engine object.
 		context.SkipCall("CNetMessagePB<CNETMsg_Tick>::set_tick",
 			"AsProto and this build's ToPB disagreed on the protobuf address, "
 			"so a write through the stub cannot be aimed");
@@ -770,13 +656,8 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 			kRoundTripTickValue);
 	});
 
-	// ---- serialise ----------------------------------------------------------
-	//
-	// bf_write/bf_read come from tier1/bitbuf.cpp via CS2SDKTEST_TIER1_BITBUF;
-	// the constructors are exported by no prebuilt library. The message being
-	// serialised is engine-allocated and engine-freed, so no allocation this
-	// module makes crosses the boundary - the one protobuf ABI knob that
-	// differs (which CRT owns the arena) never gets turned.
+	// The message being serialised is engine-allocated and engine-freed, so no allocation made here crosses the module
+	// boundary (which CRT owns the protobuf arena is the one ABI knob that differs).
 
 	alignas(8) unsigned char buffer[512] = {};
 	int written = 0;
@@ -803,11 +684,7 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 		return;
 	}
 
-	// ---- read back, typed ----------------------------------------------------
-	//
-	// UnserializeMessageInternal reads into a caller-provided message, so the
-	// type is known by construction: the target is a Tick, the source was a
-	// Tick. This is the strictest form of the round trip.
+	// UnserializeMessageInternal reads into a caller-provided message of known type: the strictest form of the round trip.
 
 	{
 		bf_read reader(buffer, written);
@@ -818,11 +695,8 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 				context.Detail("-> no target message to read into");
 				return;
 			}
-			// nRecvLimitMode says where the data came from; only _CLIENT applies
-			// the server's size limits, and this is neither, so _DEFAULT.
-			// err_reason: the engine writes why a read failed into it, and a
-			// stack CUtlString of ours frees through the same tier0 allocator
-			// the engine allocated with.
+			// nRecvLimitMode: only _CLIENT applies the server's size limits, so _DEFAULT. err_reason: the engine writes the
+			// failure reason into it; a stack CUtlString frees through the same tier0 allocator the engine used.
 			CUtlString err_reason;
 			const bool ok = messages_->UnserializeMessageInternal(
 				reader, typed_target, NET_RECV_LIMIT_MODE_DEFAULT, &err_reason);
@@ -830,8 +704,7 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 				static_cast<void*>(typed_target), err_reason.Get());
 			if (!ok)
 			{
-				// Suspect: whether the internal serialize/unserialize pair is
-				// a matched pair is something the SDK asserts nowhere.
+				// Suspect: the SDK asserts nowhere that the internal serialize/unserialize pair is matched.
 				context.Suspect("the internal serialize/unserialize pair did not "
 				                "close on a healthy message");
 			}
@@ -845,15 +718,12 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 			context.Detail("-> 0x%08x (planted 0x%08x)", value, kRoundTripTickValue);
 			if (value != kRoundTripTickValue)
 			{
-				// The .proto declares field 1 = tick, uint32. A successful
-				// unserialize that yields a different value is a descriptor
-				// that moved - the one thing this row exists to catch.
+				// The .proto declares field 1 = tick, uint32; a different value means the descriptor moved.
 				context.Fail("the tick value did not survive the round trip");
 			}
 		});
 	}
 
-	// ---- read back, type-detecting -------------------------------------------
 
 	{
 		CUtlString err_reason;
@@ -868,20 +738,16 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 
 	if (from_stream == nullptr)
 	{
-		// Suspect, not Fail: whether this entry point consumes exactly what
-		// SerializeMessageInternal writes (id-prefixed or bare payload) is
-		// not stated anywhere in the SDK, so a null here may be a format
-		// mismatch rather than damage.
+		// Suspect: the SDK does not state whether this entry point consumes id-prefixed or bare payload, so null may be a
+		// format mismatch rather than damage.
 		context.Suspect("the type-detecting unserialize did not accept what the "
 		                "serializer wrote");
 	}
 	else
 	{
 		CS2ST_CALL(context, "CNetMessagePB<CNETMsg_Tick>::tick (stream read)", {
-			// ToPB is an unchecked static_cast ("Doesn't do any validity
-			// checks itself!", says the SDK), so the entry is verified before
-			// the payload is touched: the message the stream produced has to
-			// belong to the same registry entry the planted one did.
+			// ToPB is an unchecked static_cast ("Doesn't do any validity checks itself!"), so the entry is verified before the
+			// payload is touched: it must be the registry entry the planted message used.
 			NetMessageInfo_t* entry = from_stream->GetNetMessage();
 			context.Detail("-> entry %p (planted through %p)",
 				static_cast<void*>(entry), static_cast<void*>(tick_message_));
@@ -900,7 +766,6 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 		});
 	}
 
-	// ---- the public writer ---------------------------------------------------
 
 	{
 		unsigned char sink[512] = {};
@@ -927,10 +792,6 @@ void NetworkMessagesSuite::ExerciseRoundTrip(TestContext& context)
 #endif  // CS2ST_NETMSG_BITBUF
 }
 
-// -----------------------------------------------------------------------------
-//  ExerciseMiscReadonly - the remaining read-only surface
-// -----------------------------------------------------------------------------
-
 void NetworkMessagesSuite::ExerciseMiscReadonly(TestContext& context)
 {
 	context.Note("[misc] the read-only remainder: mode flags, callback order, "
@@ -938,8 +799,7 @@ void NetworkMessagesSuite::ExerciseMiscReadonly(TestContext& context)
 
 	CS2ST_CALL(context, "INetworkMessages::GetIsForServer", {
 		const bool is_for_server = messages_->GetIsForServer();
-		// Reported, not judged: a dedicated server's registry is server-side,
-		// but the SDK does not promise the flag reads true there.
+		// Reported, not judged: the SDK does not promise the flag reads true on a dedicated server.
 		context.Detail("-> %s", is_for_server ? "true" : "false");
 	});
 
@@ -958,10 +818,7 @@ void NetworkMessagesSuite::ExerciseMiscReadonly(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::GetFieldChangeCallbackPriorities", {
-		// The SDK contract: nCount entries are written into nPriorities. The
-		// count came from the previous call, so the write is exactly as large
-		// as the engine says. Capped so a nonsense count writes at most this
-		// many ints, never an arbitrary amount.
+		// nCount entries are written into nPriorities; the count came from the previous call and is capped.
 		const int reported = messages_->GetFieldChangeCallbackOrderCount();
 		if (reported <= 0)
 		{
@@ -977,11 +834,8 @@ void NetworkMessagesSuite::ExerciseMiscReadonly(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::GetNetworkSerializationContextData", {
-		// A context name nothing set: 0xFFFF is the documented answer, and the
-		// lookup keeps this read-only. The SDK split the old lookup in two:
-		// LookupNetworkSerializationContextDataId turns the name into the
-		// handle, GetNetworkSerializationContextData turns the handle back
-		// into the pointer SetNetworkSerializationContextData stored.
+		// A context name nothing set: 0xFFFF is the documented answer. LookupNetworkSerializationContextDataId turns the name
+		// into the handle, GetNetworkSerializationContextData turns it back into the stored pointer.
 		const uint16 data = messages_->LookupNetworkSerializationContextDataId(
 			"Cs2SdkTestNoSuchContext");
 		context.Detail("-> %u for a context name nothing set",
@@ -1005,17 +859,14 @@ void NetworkMessagesSuite::ExerciseMiscReadonly(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::ComputeOrderForPriority", {
-		// A pure function of its argument if anything on this interface is:
-		// the ordering of callback priorities. Value reported, not judged -
-		// the mapping is engine policy.
+		// Callback-priority ordering; value reported, not judged (engine policy).
 		const int order = messages_->ComputeOrderForPriority(0);
 		context.Detail("-> %d for priority 0", order);
 	});
 
 	CS2ST_CALL(context, "INetworkMessages::GetCoordSizeParams", {
-		// Read-only: the encoding sizes networked coordinates, normals and
-		// angles are serialised with. Every bit count is positive on a live
-		// server, and the denominators are derived from them.
+		// Encoding sizes for networked coordinates, normals and angles; bit counts are positive on a live server and the
+		// denominators derive from them.
 		const CoordSizeParams_t* params = messages_->GetCoordSizeParams();
 		context.Detail("-> %p", static_cast<const void*>(params));
 		if (params == nullptr)
@@ -1040,15 +891,8 @@ void NetworkMessagesSuite::ExerciseMiscReadonly(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  InspectLoggingChannel - CLoggingSystem::LoggingChannel_t layout
-//
-//  GetLoggingChannel used to hand back the CLoggingSystem::LoggingChannel_t
-//  pointer itself; the Oct 2026 SDK rework types it as the channel *id*, and
-//  tier0's exported LoggingSystem_GetChannel turns the id back into the
-//  struct. Two steps, two modules - and the struct itself is one the engine
-//  fills at startup, so every field holds a value.
-// -----------------------------------------------------------------------------
+// GetLoggingChannel returns the channel id; tier0's exported LoggingSystem_GetChannel turns it into the
+// LoggingChannel_t, which the engine fills at startup.
 
 void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 {
@@ -1074,10 +918,8 @@ void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 		return;
 	}
 
-	// Bounds before anything indexes with it: the SDK's own CLoggingSystem::
-	// GetChannel is now an inline m_RegisteredChannels[id], so an id past the
-	// array would walk off the struct. MAX_LOGGING_CHANNEL_COUNT is the SDK's
-	// own bound.
+	// Bounds first: CLoggingSystem::GetChannel is an inline m_RegisteredChannels[id], so an id past the array would walk off
+	// the struct. MAX_LOGGING_CHANNEL_COUNT is the SDK's bound.
 	if (channel_id < 0 || channel_id >= MAX_LOGGING_CHANNEL_COUNT)
 	{
 		context.Fail("channel id %d is outside the SDK's channel array",
@@ -1108,8 +950,7 @@ void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 		channel, sizeof(CLoggingSystem::LoggingChannel_t));
 
 	inspect.Int32  ("m_ID",               offsetof(CLoggingSystem::LoggingChannel_t, m_ID));
-	// The one field here with a known-correct value: the id GetLoggingChannel
-	// handed back is by definition this channel's own index.
+	// The id GetLoggingChannel returned is by definition this channel's own index.
 	if (channel->m_ID != channel_id)
 	{
 		CS2ST_CALL(context, "LoggingChannel_t::m_ID vs GetLoggingChannel", {
@@ -1118,8 +959,7 @@ void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 			context.Fail("the channel struct does not carry the id that resolved it");
 		});
 	}
-	// Two flag words, each a bitmask the SDK enumerates; raw because the legal
-	// set is engine policy, not type law.
+	// Two bitmask flag words, raw: the legal set is engine policy.
 	inspect.UInt32 ("m_DefaultFlags",     offsetof(CLoggingSystem::LoggingChannel_t, m_DefaultFlags));
 	inspect.UInt32 ("m_Flags",            offsetof(CLoggingSystem::LoggingChannel_t, m_Flags));
 	// LV_OFF(0)..LV_MAX(4): a five-value enum, so the Enum check applies.
@@ -1127,13 +967,10 @@ void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 	inspect.Enum   ("m_Verbosity",        offsetof(CLoggingSystem::LoggingChannel_t, m_Verbosity), 0, 4);
 	inspect.Int32  ("m_nIndent",          offsetof(CLoggingSystem::LoggingChannel_t, m_nIndent));
 	inspect.Raw    ("m_SpewColor",        offsetof(CLoggingSystem::LoggingChannel_t, m_SpewColor), sizeof(Color));
-	// char[32]: inline storage, so String() - which reads a pointer - cannot
-	// apply. Raw bytes; the hex dump shows the name directly.
+	// char[32] is inline storage, so String() (reads a pointer) does not apply; raw bytes, the hex dump shows the name.
 	inspect.Raw    ("m_Name",             offsetof(CLoggingSystem::LoggingChannel_t, m_Name), MAX_LOGGING_IDENTIFIER_LENGTH);
 	inspect.Pointer("m_pFirstTag",        offsetof(CLoggingSystem::LoggingChannel_t, m_pFirstTag));
-	// ModificationFlags_t narrowed from int to uint8 in the Oct 2026 SDK update,
-	// and m_bLastLineComplete was appended after it - a field the SDK grew, so
-	// the bool probe (0 or 1 only) is exactly the check for it.
+	// m_bLastLineComplete follows ModificationFlags_t (uint8): a bool probe (0 or 1) checks it.
 	inspect.UInt8  ("m_nModifiedFields",  offsetof(CLoggingSystem::LoggingChannel_t, m_nModifiedFields));
 	inspect.Bool   ("m_bLastLineComplete",
 		offsetof(CLoggingSystem::LoggingChannel_t, m_bLastLineComplete));
@@ -1142,9 +979,7 @@ void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 	inspect.HexDump();
 
 	CS2ST_CALL(context, "LoggingChannel_t::m_Name (read)", {
-		// The channel's name straight out of the inline array - no vtable, no
-		// protobuf, just bytes at an offset the SDK declares. %.32s caps at
-		// the array's own length, so an unterminated name cannot walk.
+		// The name straight from the inline array; %.32s caps at the array's length so an unterminated name cannot walk.
 		const char* name = reinterpret_cast<const char*>(
 			reinterpret_cast<const unsigned char*>(channel) +
 			offsetof(CLoggingSystem::LoggingChannel_t, m_Name));
@@ -1152,10 +987,7 @@ void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "LoggingChannel_t::m_bLastLineComplete vs LoggingSystem_GetLastChannelLineComplete", {
-		// The Oct 2026 SDK grew this field and exported its official reader in
-		// the same update, so the two are an oracle pair: tier0 reads the byte
-		// through its own code, the row above reads it through the SDK's
-		// declared offset, and disagreement indicts the offset.
+		// tier0's official reader against the SDK's declared offset: an oracle pair, disagreement indicts the offset.
 		const bool from_tier0 = LoggingSystem_GetLastChannelLineComplete(channel_id);
 		context.Detail("-> struct says %s, tier0 says %s",
 			channel->m_bLastLineComplete ? "true" : "false",
@@ -1167,10 +999,6 @@ void NetworkMessagesSuite::InspectLoggingChannel(TestContext& context)
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  NoteSkippedWrites - the mutating half of the interface
-// -----------------------------------------------------------------------------
 
 void NetworkMessagesSuite::NoteSkippedWrites(TestContext& context)
 {
@@ -1218,14 +1046,8 @@ void NetworkMessagesSuite::NoteSkippedWrites(TestContext& context)
 		"would destroy the registry every message on the server depends on");
 }
 
-// -----------------------------------------------------------------------------
-//  Freeing - every allocation returned to the engine that lent it
-//
-//  A private member rather than a lambda so the early exits in the round trip
-//  share one free path: a leaked engine allocation outlives the sweep, and a
-//  double free kills the server, so both failures need "impossible" to be the
-//  easy property to check.
-// -----------------------------------------------------------------------------
+// One free path for the early exits of the round trip: a leaked engine allocation outlives the sweep and a double
+// free kills the server.
 
 void NetworkMessagesSuite::message_free_section(TestContext& context,
                                                 CNetMessage* message,

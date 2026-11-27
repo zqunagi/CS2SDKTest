@@ -28,8 +28,6 @@ public:
 	void ExerciseCalls(TestContext& context) override;
 
 private:
-	// ---- calls -------------------------------------------------------------
-
 	void ExerciseAppSystem(TestContext& context);
 	void ExerciseSystemQueries(TestContext& context);
 	void EnumerateTypeScopes(TestContext& context);
@@ -43,8 +41,6 @@ private:
 	void ExerciseAtomicLookups(TestContext& context);
 	void ExerciseInternLookups(TestContext& context);
 
-	// ---- layout ------------------------------------------------------------
-
 	void InspectSchemaSystemLayout(TestContext& context);
 	void InspectTypeScopeLayout(TestContext& context);
 	void InspectInternedTypeMaps(TestContext& context);
@@ -57,44 +53,26 @@ private:
 
 	void NoteSideEffectingCalls(TestContext& context);
 
-	/** Runs the CSchemaType virtual sweep against one live type instance. */
 	void ProbeSchemaType(TestContext& context, const char* label, CSchemaType* type);
 
-	/**
-	 * Exercises the IsA<T>() / ReinterpretAs<T>() template helpers.
-	 *
-	 * Not virtuals - they are header-only templates resolved through
-	 * SchemaTypeMap<T>::Match, which compares the object's m_eTypeCategory and
-	 * m_eAtomicCategory against the pair the SCHEMATYPE_ENTRY macro registered
-	 * for T. That makes them the documented downcast path a plugin uses, and it
-	 * makes them checkable two ways at once: the answer for each of the eleven
-	 * concrete types is known from the object's own category fields, and
-	 * ReinterpretAs must return non-null exactly when IsA returns true.
-	 */
+	// IsA<T>() / ReinterpretAs<T>() are header-only templates, not virtuals.
 	void ProbeSchemaTypeDowncasts(TestContext& context, const char* label,
 	                              CSchemaType* type);
 
 	ISchemaSystem* schema_ = nullptr;
 
-	/**
-	 * The same object as schema_, cast to the concrete class the SDK says it
-	 * is. Everything read through this is an assumption being tested, which is
-	 * why the two boolean fields it exposes are cross-checked against their
-	 * virtual getters before anything else is believed.
-	 */
+	// Same object as schema_, cast to the SDK's concrete class. Reads through it are
+	// assumptions under test; the two boolean fields are cross-checked against their
+	// virtual getters first.
 	CSchemaSystem* schema_concrete_ = nullptr;
 
 	CSchemaSystemTypeScope* global_scope_ = nullptr;
 	CSchemaSystemTypeScope* server_scope_ = nullptr;
 
-	/** The scope the class probes ran against, its name, and how it was found. */
 	CSchemaSystemTypeScope* probe_scope_ = nullptr;
 	const char* probe_scope_name_ = nullptr;
 
-	/**
-	 * Scope name as m_TypeScopes actually spells it, when the enumeration
-	 * found one. Better than guessing at "server" vs "libserver.so".
-	 */
+	// Scope name as m_TypeScopes spells it, when the enumeration found one.
 	const char* resolved_scope_key_ = nullptr;
 
 	/** A class binding resolved by ExerciseClassLookups, and its name. */

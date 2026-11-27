@@ -14,23 +14,18 @@
 
 #include "core/Log.h"
 
-// The channel is built here, so there is no player behind it and none of its
-// strings is anyone's address. Strings are still reported by length and
-// addresses by validity: the same rows would run unchanged on a real client's
-// channel, and the result files are published.
+// The channel is built here, so no string is anyone's address. Strings are still reported by length and addresses
+// by validity: result files are published and the same rows would run on a real client's channel.
 
 namespace cs2st
 {
 namespace
 {
 
-// The channel's name as the engine will log it.
 constexpr const char* kChannelName = "cs2sdktest";
 
-// The SDK gives no values for NetworkCategoryId, so the (send, receive) pairs
-// are tried in order until the engine hands a channel back. Each try is its own
-// guarded row, so which pair the engine accepted is in the log. Four is all of
-// 0 and 1 in both directions; a wider search would be guessing.
+// The SDK gives no values for NetworkCategoryId, so (send, receive) pairs over 0 and 1 are tried in order until the
+// engine hands a channel back; each try is its own guarded row.
 struct CategoryPair
 {
 	NetworkCategoryId send;
@@ -38,8 +33,7 @@ struct CategoryPair
 };
 constexpr CategoryPair kCategoryCandidates[] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
 
-// Capacity handed to GetFrameJitterHistory; the call may write at most this
-// many entries, which is also the bound checked on its return value.
+// Capacity handed to GetFrameJitterHistory, also the bound checked on its return value.
 constexpr int kJitterEntries = 16;
 // A string longer than this is not a name or an address.
 constexpr std::size_t kMaxPlausibleStringLength = 256;
@@ -54,8 +48,7 @@ const char* FlowName(int flow)
 	}
 }
 
-// Length of a C string the engine returned, bounded: a pointer that is not a
-// string must not turn the probe into an unbounded walk.
+// Length of an engine-returned C string, bounded so a non-string pointer cannot cause an unbounded walk.
 std::size_t BoundedLength(const char* text)
 {
 	std::size_t length = 0;
@@ -66,8 +59,6 @@ std::size_t BoundedLength(const char* text)
 	return length;
 }
 
-// Row label with the flow in it. Built outside CS2ST_CALL: the macro takes two
-// arguments, so a format call with commas in the target would split.
 template <std::size_t N>
 void FlowLabel(char (&label)[N], const char* method, int flow)
 {
@@ -75,10 +66,6 @@ void FlowLabel(char (&label)[N], const char* method, int flow)
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool NetChannelSuite::Acquire(TestContext& context)
 {
@@ -110,9 +97,7 @@ void NetChannelSuite::ExerciseCalls(TestContext& context)
 {
 	if (!CreateChannel(context))
 	{
-		// Reported once rather than as 88 identical lines. The audit script
-		// still sees every method below: they are all called once a channel
-		// exists.
+		// Reported once rather than as one identical line per method.
 		context.UnavailableCall("INetChannelInfo",
 			"the engine did not return a channel, so there is nothing to ask");
 		context.UnavailableCall("INetChannel",
@@ -127,24 +112,15 @@ void NetChannelSuite::ExerciseCalls(TestContext& context)
 	DestroyChannel(context);
 }
 
-// -----------------------------------------------------------------------------
-//  Building and removing the channel
-// -----------------------------------------------------------------------------
-
 /**
- * Asks the engine for a playback channel. Playback is the one kind that needs
- * no socket traffic and no Steam connection (it exists for demo playback), so
- * nothing has to be connected for it to exist - which is the point: the
- * automated runs have no client.
+ * Asks the engine for a playback channel: the one kind that needs no socket traffic and no Steam connection, so it
+ * exists with no client connected.
  *
- * Assumptions, none of them stated by the SDK:
- *  - the address argument is not read for a playback channel, so it is zeroed
- *    storage rather than an address we invented;
- *  - the socket argument is NS_SERVER, the id the enum names for the game
- *    server, rather than an index we made up;
+ * Assumptions not stated by the SDK:
+ *  - the address argument is not read for a playback channel, so it is zeroed storage;
+ *  - the socket argument is NS_SERVER;
  *  - the category ids are one of the pairs in kCategoryCandidates.
- * Everything runs on the thread the sweep runs on and the channel is removed
- * before the sweep ends, so no tick can see it.
+ * The channel is removed before the sweep ends, so no tick can see it.
  */
 bool NetChannelSuite::CreateChannel(TestContext& context)
 {
@@ -161,8 +137,7 @@ bool NetChannelSuite::CreateChannel(TestContext& context)
 			static_cast<unsigned>(pair.send), static_cast<unsigned>(pair.receive));
 
 		const CallOutcome outcome = context.RunCall(label, [&]() {
-			// Zeroed raw storage, not "ns_address address;": zero is the
-			// neutral state and there is no constructor whose work we want.
+			// Zeroed raw storage rather than "ns_address address;".
 			alignas(ns_address) unsigned char address[sizeof(ns_address)] = {};
 			INetChannel* created = network_->CreateNetChannel(NS_SERVER,
 				reinterpret_cast<const ns_address*>(address), k_HSteamNetConnection_Invalid,
@@ -198,9 +173,7 @@ void NetChannelSuite::DestroyChannel(TestContext& context)
 		return;
 	}
 
-	// The bool is documented as making a Steam connection close with an app
-	// exception end reason, and is passed to the notify callbacks; there is no
-	// connection here, so false.
+	// Documented as making a Steam connection close with an app exception end reason; there is no connection, so false.
 	CS2ST_CALL(context, "INetworkSystem::RemoveNetChannel", {
 		network_->RemoveNetChannel(channel_, false);
 		context.Detail("-> removed %p", static_cast<void*>(channel_));
@@ -209,10 +182,6 @@ void NetChannelSuite::DestroyChannel(TestContext& context)
 	channel_ = nullptr;
 	info_ = nullptr;
 }
-
-// -----------------------------------------------------------------------------
-//  INetChannelInfo
-// -----------------------------------------------------------------------------
 
 void NetChannelSuite::ExerciseInfo(TestContext& context)
 {
@@ -233,9 +202,7 @@ void NetChannelSuite::ExerciseInfo(TestContext& context)
 				kMaxPlausibleStringLength);
 			return;
 		}
-		// The name is the one we passed to CreateNetChannel, so this is a
-		// second path to the same string: a wrong slot or a shifted argument
-		// list would hand back something else.
+		// Second path to the string passed to CreateNetChannel: a wrong slot or shifted argument list returns something else.
 		const bool same = std::strcmp(name, kChannelName) == 0;
 		context.Detail("-> %zu characters, %s the name given to CreateNetChannel",
 			length, same ? "equals" : "differs from");
@@ -260,9 +227,8 @@ void NetChannelSuite::ExerciseInfo(TestContext& context)
 		}
 	});
 
-	// The address is a netadr_t, the type NetworkServerSuite already checks
-	// field by field against its tier0 accessors. A playback channel has no
-	// peer, so "not valid" is the expected answer and is only recorded.
+	// A netadr_t, checked field by field in NetworkServerSuite. A playback channel has no peer, so "not valid" is expected
+	// and only recorded.
 	CS2ST_CALL(context, "INetChannelInfo::GetRemoteAddress", {
 		const netadr_t& remote = info_->GetRemoteAddress();
 		const bool valid = remote.IsValid();
@@ -315,7 +281,6 @@ void NetChannelSuite::ExerciseInfo(TestContext& context)
 		context.Detail("-> %s", info_->IsTimingOut() ? "true" : "false");
 	});
 
-	// bPlayback was true in CreateNetChannel: the same fact through a getter.
 	CS2ST_CALL(context, "INetChannelInfo::IsPlayback", {
 		const bool playback = info_->IsPlayback();
 		context.Detail("-> %s (CreateNetChannel was given true)", playback ? "true" : "false");
@@ -408,8 +373,7 @@ void NetChannelSuite::ExerciseInfo(TestContext& context)
 		}
 	});
 
-	// The channel index is not documented; 0 is the first one, so the probe
-	// reads the pointer and does not follow it (the type is opaque here).
+	// The channel index is undocumented (0 is the first); the pointer is read, not followed (opaque type).
 	CS2ST_CALL(context, "INetChannelInfo::GetLatencyStats [channel 0]", {
 		context.Detail("-> %p", static_cast<const void*>(info_->GetLatencyStats(0)));
 	});
@@ -532,16 +496,10 @@ void NetChannelSuite::ExerciseInfoFlow(TestContext& context, int flow)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  INetChannel
-// -----------------------------------------------------------------------------
-
 void NetChannelSuite::ExerciseChannel(TestContext& context)
 {
-	// CreateNetChannel returns an INetChannel*, so there is no downcast here.
-	// The destructor sits after the INetChannelInfo slots and may take two;
-	// GetSteamNetConnection is the probe (the first slot after Reset / Clear /
-	// Shutdown that is safe to call).
+	// CreateNetChannel returns INetChannel*, so no downcast. The destructor sits after the INetChannelInfo slots and may
+	// take two; GetSteamNetConnection is the probe (first safe slot after Reset / Clear / Shutdown).
 	INetChannel* channel = channel_;
 	context.Note("[INetChannel] channel at %p", static_cast<void*>(channel));
 
@@ -630,10 +588,8 @@ void NetChannelSuite::ExerciseChannel(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "INetChannel::GetRecvLimitMode", {
-		// Reported, not judged: a fresh channel nobody configured is expected
-		// to read NET_RECV_LIMIT_MODE_DEFAULT (the server sets _CLIENT only on
-		// the channels of real clients); the number is what a diff across
-		// updates compares. Anything outside the five enumerators is a fault.
+		// Reported, not judged: a fresh channel is expected to read NET_RECV_LIMIT_MODE_DEFAULT (the server sets _CLIENT
+		// only on real clients' channels). Outside the five enumerators is a fault.
 		const NetRecvLimitMode_t mode = channel->GetRecvLimitMode();
 		const char* name = "?";
 		switch (mode)
@@ -662,19 +618,10 @@ void NetChannelSuite::ExerciseChannel(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Setters, each read back through a different slot
-// -----------------------------------------------------------------------------
-
 /**
- * Everything here acts on the channel this sweep created, which nothing else
- * has seen and which is removed at the end, so no later suite can be affected.
- * The strongest rows are the ones that write through one slot and read the
- * value back through another: the engine has to have stored the argument, and
- * both slots have to be the ones the SDK says they are.
- *
- * Only what has to be true is judged, and as Suspect: whether a setter clamps
- * or ignores a value is the engine's business and not in the SDK.
+ * Everything here acts on the channel this sweep created. The strongest rows write through one slot and read back
+ * through another. Only what has to be true is judged, as Suspect: whether a setter clamps or ignores a value is the
+ * engine's business.
  */
 void NetChannelSuite::ExerciseWrites(TestContext& context)
 {
@@ -723,8 +670,7 @@ void NetChannelSuite::ExerciseWrites(TestContext& context)
 		}
 	});
 
-	// The previous value is put back before the channel is removed, so the
-	// removal path never sees a pending disconnect that this row invented.
+	// The previous value is restored so the removal path never sees a pending disconnect this row invented.
 	CS2ST_CALL(context, "INetChannel::SetPendingDisconnect [DISCONNECT_BY_USER, then restored]", {
 		const ENetworkDisconnectionReason before = channel->GetPendingDisconnect();
 		channel->SetPendingDisconnect(NETWORK_DISCONNECT_DISCONNECT_BY_USER);
@@ -738,8 +684,7 @@ void NetChannelSuite::ExerciseWrites(TestContext& context)
 		}
 	});
 
-	// Set to the value it already has: not a change, but it proves the slot is
-	// a setter that accepts what the getter hands out.
+	// Setting the value it already has proves the slot is a setter that accepts what the getter hands out.
 	CS2ST_CALL(context, "INetChannel::SetNetMessageDispatcher [current value]", {
 		INetMessageDispatcher* current = channel->GetNetMessageDispatcher();
 		channel->SetNetMessageDispatcher(current);
@@ -832,10 +777,6 @@ void NetChannelSuite::ExerciseWrites(TestContext& context)
 		context.Detail("-> returned (void)");
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-// -----------------------------------------------------------------------------
 
 void NetChannelSuite::NoteSideEffectingCalls(TestContext& context)
 {

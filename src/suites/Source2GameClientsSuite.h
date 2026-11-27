@@ -36,11 +36,7 @@ private:
 	/** Resolved with globals_; only used to fetch a slot's userinfo handle. */
 	IVEngineServer2* engine_ = nullptr;
 
-	/**
-	 * Resolved in Acquire through IVEngineServer2, only for maxClients. Without
-	 * it there is no way to know a probe slot is in range, and handing the game
-	 * an out-of-range slot crashes for a reason that says nothing about the SDK.
-	 */
+	// Resolved through IVEngineServer2, only for maxClients.
 	CGlobalVars* globals_ = nullptr;
 
 };

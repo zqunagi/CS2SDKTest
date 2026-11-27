@@ -3,7 +3,6 @@
 
 #include "testkit/ITestSuite.h"
 
-// No SDK headers in the header: this suite installs no hooks.
 class INetworkStringTableContainer;
 class INetworkStringTable;
 
@@ -32,7 +31,6 @@ private:
 	void NoteSideEffectingCalls(TestContext& context);
 
 	INetworkStringTableContainer* container_ = nullptr;
-	// First user data the engine returned, read back by InspectUserData.
 	const void* user_data_ = nullptr;
 };
 

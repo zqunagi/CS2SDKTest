@@ -41,7 +41,6 @@ bool IsExecutable(const char* stem)
 		return false;
 	}
 
-	// ...\<stem>.exe
 	const std::size_t suffix = stem_length + 4;
 	if (length < suffix + 1 || path[length - suffix - 1] != '\\')
 	{
@@ -58,7 +57,6 @@ bool IsExecutable(const char* stem)
 	}
 	path[length] = '\0';
 
-	// .../<stem>
 	const std::size_t size = static_cast<std::size_t>(length);
 	return size > stem_length && path[size - stem_length - 1] == '/' &&
 	       std::strcmp(path + size - stem_length, stem) == 0;
@@ -102,26 +100,24 @@ struct Section
 };
 
 /**
- * The search itself, the same on both platforms; only how the image is described
- * (sections) and how an address maps to its function (`function_start`) differ.
+ * The search, shared by both platforms; only the image description (sections) and the
+ * address-to-function mapping (`function_start`) differ.
  *
- *  1. the string, NUL included, wherever it sits. It may be the tail of a longer
- *     string (linkers merge those), and that is fine: step 2 only accepts an
- *     instruction that points exactly at it;
+ *  1. the string, NUL included, anywhere in readable data. It may be the tail of a longer
+ *     string (linkers merge those); step 2 only accepts an instruction pointing exactly at it;
  *  2. the `lea r64, [rip+disp32]` instructions in code that point at it;
- *  3. the function each one belongs to, from the image's own unwind tables.
+ *  3. the function each belongs to, from the image's unwind tables.
  */
 template <typename FunctionStartFn>
 std::vector<const void*> FindReferencingFunctions(const std::vector<Section>& sections,
 	const char* text, FunctionStartFn function_start)
 {
-	const std::size_t text_length = std::strlen(text) + 1; // include the NUL
+	const std::size_t text_length = std::strlen(text) + 1;
 
 	std::vector<const unsigned char*> strings;
 	for (const Section& section : sections)
 	{
-		// Every readable section, executable ones included: a Linux linker puts
-		// .rodata in the same R-X segment as .text.
+		// Executable sections too: a Linux linker puts .rodata in the same R-X segment as .text.
 		if (section.size <= text_length)
 		{
 			continue;
@@ -149,7 +145,6 @@ std::vector<const void*> FindReferencingFunctions(const std::vector<Section>& se
 		for (std::size_t i = 0; i + 7 <= section.size; ++i)
 		{
 			const unsigned char* code = section.begin + i;
-			// lea r64, [rip+disp32]
 			if ((code[0] != 0x48 && code[0] != 0x4C) || code[1] != 0x8D || (code[2] & 0xC7) != 0x05)
 			{
 				continue;
@@ -306,7 +301,6 @@ void ReadEhFrameHeader(ElfImage& image)
 	image.table = reinterpret_cast<const std::int32_t*>(header + 4 + pointer_size + 4);
 }
 
-// The greatest function start at or below `address`.
 const unsigned char* FunctionStart(const ElfImage& image, const void* address)
 {
 	const auto* target = static_cast<const unsigned char*>(address);
@@ -345,7 +339,7 @@ bool FunctionsReferencingString(const void* base, std::size_t, const char* text,
 		static_cast<const void*>(image.header), static_cast<unsigned>(image.count));
 	if (image.table == nullptr || image.count == 0)
 	{
-		return false; // no usable unwind table: cannot tell where functions start
+		return false;
 	}
 
 	std::vector<const unsigned char*> known;

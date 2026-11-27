@@ -24,8 +24,6 @@ public:
 	void ExerciseCalls(TestContext& context) override;
 
 private:
-	// ---- call sweep --------------------------------------------------------
-
 	void ExerciseAppSystem(TestContext& context);
 	void ExerciseOwnRegistrations(TestContext& context);
 	void ExerciseConVarLookup(TestContext& context);
@@ -55,21 +53,13 @@ private:
 
 	ICvar* cvar_ = nullptr;
 
-	/** Which module factory answered "VEngineCvar007". */
 	std::string cvar_module_;
 
-	/**
-	 * ICvar::RegisterConVar and RegisterConCommand have already been called
-	 * directly during this load.
-	 *
-	 * CCvar allocates names and value storage out of buffers it never frees,
-	 * and the SDK says an unregistered cvar stays in the lists so old refs keep
-	 * working - so a direct registration is permanent. Once per plugin load is
-	 * what any plugin costs; once per `cst run` would be a slow leak.
-	 */
+	// Direct registration is permanent (CCvar never frees names or value storage,
+	// and an unregistered cvar stays in the lists), so it is done once per load.
+
 	bool dynamic_registered_ = false;
 
-	/** What the direct registration produced; read back by later sections. */
 	ConVarRef dynamic_cvar_;
 	ConVarData* dynamic_cvar_data_ = nullptr;
 	ConCommandRef dynamic_command_;

@@ -42,18 +42,11 @@ private:
 
 	INetworkServerService* service_ = nullptr;
 
-	/**
-	 * Resolved inside ExerciseCalls, never in Acquire: it takes an engine call,
-	 * which belongs where the fault guard is armed. Null whenever no level is
-	 * loaded, which is a normal state and not a failure.
-	 */
+	// Resolved inside ExerciseCalls, not Acquire: it takes an engine call, which belongs where the fault guard is
+	// armed. Null when no level is loaded (a normal state).
 	CNetworkGameServerBase* game_server_ = nullptr;
 
-	/**
-	 * The game server pointer the previous sweep saw. Comparing the two is how
-	 * "the engine replaces this object on level change" stops being a claim in
-	 * a comment and becomes a line in the log.
-	 */
+	// The game server pointer the previous sweep saw; compared to log whether the engine replaced the object.
 	CNetworkGameServerBase* previous_game_server_ = nullptr;
 	bool have_previous_game_server_ = false;
 

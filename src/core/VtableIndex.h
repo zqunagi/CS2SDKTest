@@ -1,28 +1,19 @@
-/**
- * The vtable slot a member function pointer names, decoded without calling or
- * hooking anything.
- *
- * On the Itanium ABI (every Linux build) a pointer to a virtual member function
- * is two words: the first is `1 + slot * sizeof(void*)`, the second a `this`
- * adjustment. A non-virtual member keeps its code address in the first word,
- * which is even, so the low bit tells the two apart. That is all this reads.
- *
- * GamedataSuite compares the slot a header declares with the slot gamedata
- * carries; two independent sources for one number is what makes the comparison
- * worth printing.
- *
- * On MSVC x64 the first word of the pointer is the address of a small "vcall"
- * thunk the compiler generates for that function, and the slot is in its code:
- *
- *   mov rax, [rcx]            48 8B 01
- *   jmp [rax]                 FF 20               slot 0
- *   jmp [rax + disp8]         FF 60 dd
- *   jmp [rax + disp32]        FF A0 dd dd dd dd
- *
- * With incremental linking the pointer may first go through a one-instruction
- * `jmp rel32` (E9) stub, which is followed. A non-virtual member points at real
- * code, which does not start with that sequence, and gives -1.
- */
+// The vtable slot a member function pointer names, decoded without calling or hooking anything.
+//
+// Itanium ABI (all Linux builds): a pointer to a virtual member function is two words, the first
+// `1 + slot * sizeof(void*)`, the second a `this` adjustment. A non-virtual member keeps its
+// (even) code address in the first word, so the low bit tells them apart.
+//
+// MSVC x64: the first word is the address of a compiler-generated "vcall" thunk holding the slot:
+//   mov rax, [rcx]            48 8B 01
+//   jmp [rax]                 FF 20               slot 0
+//   jmp [rax + disp8]         FF 60 dd
+//   jmp [rax + disp32]        FF A0 dd dd dd dd
+// With incremental linking the pointer may first go through a `jmp rel32` (E9) stub, which is
+// followed. A non-virtual member points at real code, which does not start with that sequence: -1.
+//
+// GamedataSuite compares the slot a header declares with the slot gamedata carries; two
+// independent sources for one number is what makes the comparison meaningful.
 
 #ifndef CS2SDKTEST_CORE_VTABLEINDEX_H_
 #define CS2SDKTEST_CORE_VTABLEINDEX_H_

@@ -1,17 +1,8 @@
-# =============================================================================
-#  GenerateRevision.cmake
-#
-#  Run with `cmake -P` on every build (see the cs2sdktest_revision target), so
-#  the version a binary reports matches the tree it was compiled from without a
-#  re-configure. configure_file() leaves the output alone when nothing changed,
-#  so an unchanged revision recompiles nothing.
-#
-#  Inputs (-D): SOURCE_DIR, S2SDK_DIR, PROJECT_VERSION, TEMPLATE, OUTPUT
-#
-#  Optional, for the meta.json shipped in the package: META_TEMPLATE,
-#  META_OUTPUT and the values that template reads (CS2SDKTEST_PROJECT_NAME,
-#  CS2SDKTEST_PLATFORM, CS2SDKTEST_BUILD_TYPE, S2SDK_ENGINE_NAME).
-# =============================================================================
+# Run with `cmake -P` on every build (cs2sdktest_revision target).
+# configure_file() leaves an unchanged output alone, so nothing recompiles needlessly.
+# Inputs (-D): SOURCE_DIR, S2SDK_DIR, PROJECT_VERSION, TEMPLATE, OUTPUT
+# Optional (meta.json): META_TEMPLATE, META_OUTPUT, CS2SDKTEST_PROJECT_NAME,
+#   CS2SDKTEST_PLATFORM, CS2SDKTEST_BUILD_TYPE, S2SDK_ENGINE_NAME
 
 include("${CMAKE_CURRENT_LIST_DIR}/PluginVersion.cmake")
 

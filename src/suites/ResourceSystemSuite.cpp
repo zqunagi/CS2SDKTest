@@ -90,11 +90,7 @@ CountingListener g_listener;
 
 void ForcedSynchronizationCallback(void*) {}
 
-/**
- * The 11 IAppSystem slots every engine interface starts with. Shared by both
- * interfaces here; the label carries the interface so the two sets of rows
- * can be told apart.
- */
+// The 11 IAppSystem slots; the label carries the interface so the two sets of rows differ.
 void ExerciseAppSystemSlots(TestContext& context, IAppSystem* app, const char* iface)
 {
 	char label[96];
@@ -173,10 +169,6 @@ void ExerciseAppSystemSlots(TestContext& context, IAppSystem* app, const char* i
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool ResourceSystemSuite::Acquire(TestContext& context)
 {
 	resource_system_ = static_cast<IResourceSystem*>(
@@ -250,10 +242,6 @@ void ResourceSystemSuite::ExerciseCalls(TestContext& context)
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  IResourceSystem - type tables
-// -----------------------------------------------------------------------------
-
 void ResourceSystemSuite::ExerciseTypes(TestContext& context)
 {
 	context.Note("[IResourceSystem] type tables - a type is its extension packed into a uint64");
@@ -301,10 +289,6 @@ void ResourceSystemSuite::ExerciseTypes(TestContext& context)
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  IResourceSystem - enumeration
-// -----------------------------------------------------------------------------
 
 void ResourceSystemSuite::ExerciseEnumeration(TestContext& context)
 {
@@ -416,10 +400,6 @@ void ResourceSystemSuite::ExerciseEnumeration(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  IResourceSystem - per-handle oracles
-// -----------------------------------------------------------------------------
-
 void ResourceSystemSuite::ExerciseHandles(TestContext& context)
 {
 	if (sample_count_ == 0)
@@ -524,10 +504,6 @@ void ResourceSystemSuite::ExerciseHandles(TestContext& context)
 		});
 	}
 }
-
-// -----------------------------------------------------------------------------
-//  IResourceSystem - state, lock, listeners
-// -----------------------------------------------------------------------------
 
 void ResourceSystemSuite::ExerciseState(TestContext& context)
 {
@@ -697,10 +673,6 @@ void ResourceSystemSuite::ExerciseResourceSkips(TestContext& context)
 		"the callback would run on a later frame and could outlive an unload of this plugin");
 }
 
-// -----------------------------------------------------------------------------
-//  ResourceBindingBase_t - the object a ResourceHandle_t points at
-// -----------------------------------------------------------------------------
-
 void ResourceSystemSuite::InspectBinding(TestContext& context)
 {
 	if (sample_count_ == 0)
@@ -724,10 +696,6 @@ void ResourceSystemSuite::InspectBinding(TestContext& context)
 	inspect.Summarize();
 	inspect.HexDump();
 }
-
-// -----------------------------------------------------------------------------
-//  IGameResourceService - IEngineService slots
-// -----------------------------------------------------------------------------
 
 void ResourceSystemSuite::ExerciseServiceBase(TestContext& context)
 {
@@ -761,10 +729,6 @@ void ResourceSystemSuite::ExerciseServiceBase(TestContext& context)
 	context.SkipCall("IEngineService::SetServiceIndex", "the engine indexes its service table with this");
 	context.SkipCall("IEngineService::~IEngineService", "destroying the engine's service object");
 }
-
-// -----------------------------------------------------------------------------
-//  IGameResourceService - an empty manifest, allocated and destroyed
-// -----------------------------------------------------------------------------
 
 void ResourceSystemSuite::ExerciseManifestRoundTrip(TestContext& context)
 {
@@ -857,10 +821,6 @@ void ResourceSystemSuite::ExerciseServiceSkips(TestContext& context)
 	context.SkipCall("IGameResourceService::AppendToAndCreateGameResourceManifest",
 		"needs a spawn group and entity spawn info, and loads their resources");
 }
-
-// -----------------------------------------------------------------------------
-//  CBaseEngineService<IGameResourceService> / CGameResourceService layout
-// -----------------------------------------------------------------------------
 
 void ResourceSystemSuite::InspectService(TestContext& context)
 {

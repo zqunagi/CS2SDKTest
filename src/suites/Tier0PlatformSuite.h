@@ -6,16 +6,9 @@
 namespace cs2st
 {
 
-/**
- * tier0's monotonic tick clock: Plat_RelativeTicks and Plat_TicksAfterMicroSecs,
- * and CLimitTimer, the inline wrapper that turns the pair into a deadline.
- *
- * These are free functions exported by tier0, so there is no interface to
- * acquire; Acquire only confirms the module is loaded. The SDK states one
- * property outright - the ticks never decrease - and every other row compares
- * one clock against another (the tick clock against Plat_USTime, a deadline
- * against the clock that set it) rather than against a number written down here.
- */
+// Free functions exported by tier0; Acquire only confirms the module is loaded.
+// Oracles: the SDK's own guarantee (ticks never decrease), and cross-checks of
+// one clock against another (Plat_USTime, a deadline against its own clock).
 class Tier0PlatformSuite : public ITestSuite
 {
 public:

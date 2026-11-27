@@ -1,19 +1,9 @@
-# =============================================================================
-#  Protobuf.cmake
+# Generates the .pb.h/.pb.cc files the SDK headers expect: public/eiface.h
+# includes "network_connection.pb.h" unconditionally.
 #
-#  Generates the .pb.h/.pb.cc files the SDK headers expect.
-#
-#  This is not optional. public/eiface.h includes "network_connection.pb.h"
-#  unconditionally, so every translation unit that reaches eiface.h needs it.
-#  Anything built against these headers runs protoc, whether or not it ever
-#  touches a network message itself.
-#
-#  The compiler used is the one shipped inside s2sdk (devtools/bin), matching
-#  the manifest's protoc_path. A system protoc is deliberately not accepted:
-#  generated code and the prebuilt libprotobuf.a must come from the same
-#  protobuf release, and a mismatch shows up as link errors that name mangled
-#  internal symbols rather than the actual problem.
-# =============================================================================
+# Uses the protoc shipped in s2sdk (devtools/bin), never a system one: generated
+# code and the prebuilt libprotobuf.a must come from the same protobuf release,
+# or the link fails with errors naming mangled internal symbols.
 
 if(DEFINED CS2SDKTEST_PROTOC)
   return()
@@ -34,9 +24,7 @@ if(NOT EXISTS "${CS2SDKTEST_PROTOC}")
     "The SDK headers require generated protobuf sources, so this is required.")
 endif()
 
-# Fail here with a clear message rather than at build time with "Permission
-# denied": a checkout on a filesystem that drops the executable bit is a common
-# way to end up with a protoc that exists but cannot run.
+# Fail early: a checkout that drops the executable bit leaves a protoc that cannot run.
 execute_process(
   COMMAND "${CS2SDKTEST_PROTOC}" --version
   RESULT_VARIABLE _protoc_result
@@ -55,21 +43,14 @@ message(STATUS "protoc: ${CS2SDKTEST_PROTOC} (${_protoc_version})")
 set(CS2SDKTEST_PROTO_DIR "${S2SDK_ROOT}/common")
 set(CS2SDKTEST_PROTO_OUT_DIR "${CMAKE_BINARY_DIR}/generated/protobuf")
 
-# Generates C++ sources for each named .proto (without extension, relative to
-# s2sdk/common) and returns the generated file list.
-#
-# A generated header #includes the .pb.h of every .proto it imports, so the
-# imports have to be generated too - protoc does not emit them on its own
-# (it only reads them). The closure below collects transitive same-directory
-# imports; imports that resolve inside the bundled protobuf tree (the
-# well-known types, e.g. google/protobuf/descriptor.proto) are satisfied by
-# that tree's headers and are skipped.
+# Generates C++ sources for each named .proto (no extension, relative to
+# s2sdk/common) and returns the generated file list. A generated header includes
+# the .pb.h of every import, so transitive same-directory imports are generated
+# too; imports from the bundled protobuf tree (google/...) are skipped.
 function(cs2sdktest_generate_protobuf out_sources_var)
   file(MAKE_DIRECTORY "${CS2SDKTEST_PROTO_OUT_DIR}")
 
-  # Expands one entry of CS2SDKTEST_PROTO_FILES into itself plus the closure
-  # of its s2sdk/common imports, appended in dependency order (imports first,
-  # so a regenerating build never compiles against a stale imported .pb.h).
+  # Entry plus its s2sdk/common imports, in dependency order (imports first).
   function(_protobuf_closure name out_var)
     set(_result "")
     set(_pending "${name}")
@@ -89,10 +70,7 @@ function(cs2sdktest_generate_protobuf out_sources_var)
       file(STRINGS "${_input}" _import_lines REGEX "^[ \t]*import")
       foreach(_line IN LISTS _import_lines)
         string(REGEX REPLACE "^[ \t]*import[ \t]+\"([^\"]+)\".*" "\\1" _path "${_line}")
-        # Only same-directory imports need generating; anything under a
-        # subdirectory (google/...) resolves against the bundled protobuf tree.
         if(NOT _path MATCHES "/")
-          # .pb.h include names are extension-less; match that convention.
           string(REGEX REPLACE "\\.proto$" "" _imported "${_path}")
           list(PREPEND _pending "${_imported}")
         endif()
@@ -113,10 +91,8 @@ function(cs2sdktest_generate_protobuf out_sources_var)
     endforeach()
   endforeach()
 
-  # The SDK's .proto files declare no `syntax`, and protoc warns about that on
-  # every run. The submodule must stay untouched, so protoc reads copies with
-  # an explicit `syntax = "proto2";` (the implicit default, so the generated
-  # code is unchanged) staged in the build tree instead.
+  # The SDK's protos declare no `syntax` and the submodule must stay untouched, so
+  # protoc reads staged copies with an explicit proto2 (the implicit default).
   set(_stage_dir "${CMAKE_BINARY_DIR}/generated/proto_stage")
   file(MAKE_DIRECTORY "${_stage_dir}")
   foreach(_name IN LISTS _names)
@@ -125,9 +101,8 @@ function(cs2sdktest_generate_protobuf out_sources_var)
     if(NOT _proto_text MATCHES "(^|\n)[ \t]*syntax[ \t]*=")
       set(_proto_text "syntax = \"proto2\";\n${_proto_text}")
     endif()
-    # protoc warns about imports nothing uses; drop the ones known to be dead
-    # (listed as "<file>:<import>", both without extension). The import is
-    # removed in place so line numbers in later diagnostics stay the same.
+    # Drop imports known to be unused, as "<file>:<import>" without extension; removed
+    # in place so line numbers in diagnostics stay the same.
     foreach(_pair IN ITEMS "networkbasetypes:network_connection")
       string(REPLACE ":" ";" _pair_parts "${_pair}")
       list(GET _pair_parts 0 _pair_file)
@@ -138,9 +113,7 @@ function(cs2sdktest_generate_protobuf out_sources_var)
           "\\1" _proto_text "${_proto_text}")
       endif()
     endforeach()
-    # Writes only on change, so an unchanged stage does not retrigger protoc.
     file(GENERATE OUTPUT "${_stage_dir}/${_name}.proto" CONTENT "${_proto_text}")
-    # Reconfigure when the original changes, so the stage never goes stale.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_original}")
   endforeach()
 
@@ -155,8 +128,7 @@ function(cs2sdktest_generate_protobuf out_sources_var)
       OUTPUT "${_header}" "${_source}"
       COMMAND "${CS2SDKTEST_PROTOC}"
               "--proto_path=${_stage_dir}"
-              # descriptor.proto and the other well-known types are imported by
-              # the SDK's protos and live in the bundled protobuf tree.
+              # descriptor.proto and other well-known types.
               "--proto_path=${S2SDK_ROOT}/thirdparty/protobuf-3.21.8/src"
               "--cpp_out=${CS2SDKTEST_PROTO_OUT_DIR}"
               "${_input}"

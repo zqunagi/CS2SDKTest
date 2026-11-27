@@ -3,7 +3,6 @@
 
 #include "testkit/ITestSuite.h"
 
-// No SDK headers in the header: this suite installs no hooks.
 class ISource2GameEntities;
 
 namespace cs2st

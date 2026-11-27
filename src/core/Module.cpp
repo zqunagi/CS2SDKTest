@@ -19,8 +19,7 @@ namespace
 
 #if CS2ST_WINDOWS
 
-// SizeOfImage is read straight out of the PE headers rather than through
-// psapi's GetModuleInformation, so the plugin needs no extra import library.
+// SizeOfImage is read from the PE headers, not psapi's GetModuleInformation: no extra import library.
 std::size_t ImageSizeFromHeaders(const void* base)
 {
 	const auto* dos = static_cast<const IMAGE_DOS_HEADER*>(base);
@@ -40,11 +39,9 @@ std::size_t ImageSizeFromHeaders(const void* base)
 }
 
 /**
- * The game's own copy of a module whose name Metamod also uses: its loader is
- * built as server.dll, and GetModuleHandle returns whichever same-named image
- * was mapped first. A copy under an addons\ directory is never the game's, so
- * it is the answer only when no other module carries the name. Toolhelp is
- * kernel32's, so this needs no extra import library either.
+ * The game's own copy of a module whose name Metamod also uses (its loader is built as
+ * server.dll, and GetModuleHandle returns whichever same-named image was mapped first). A copy
+ * under an addons\ directory is never the game's, so it answers only when nothing else does.
  */
 HMODULE FindPreferredModule(const std::string& file_name)
 {
@@ -115,18 +112,15 @@ int CollectImageBounds(struct dl_phdr_info* info, std::size_t /*info_size*/, voi
 		return 0;
 	}
 
-	// Two mapped objects can share a file name: Metamod's loader is itself
-	// built as libserver.so and is mapped before the game's. A copy under an
-	// addons/ directory is never the game's own module, so it only wins when
-	// nothing else answers to the name - and the walk goes on looking.
+	// Metamod's loader is itself built as libserver.so and is mapped first. A copy under addons/
+	// is never the game's own, so it wins only when nothing else answers to the name.
 	const bool under_addons = std::strstr(info->dlpi_name, "/addons/") != nullptr;
 	if (out->found && under_addons)
 	{
 		return 0;
 	}
 
-	// The mapped size is the span of the PT_LOAD segments; there is no single
-	// field for it the way there is in a PE optional header.
+	// The mapped size is the span of the PT_LOAD segments; ELF has no single field for it.
 	ElfW(Addr) lo = static_cast<ElfW(Addr)>(-1);
 	ElfW(Addr) hi = 0;
 	bool saw_load = false;
@@ -233,8 +227,7 @@ Module Module::FindExact(const std::string& file_name)
 	module.name_ = file_name;
 
 #if CS2ST_WINDOWS
-	// GetModuleHandle does not take a reference, which is exactly what we
-	// want: the engine owns these modules and we are only looking.
+	// GetModuleHandle takes no reference: the engine owns these modules.
 	HMODULE handle = FindPreferredModule(file_name);
 	if (handle == nullptr)
 	{
@@ -252,10 +245,9 @@ Module Module::FindExact(const std::string& file_name)
 		module.path_ = path;
 	}
 #else
-	// The object is chosen from the loader's list first, then opened by its
-	// full path: dlopen by bare name returns whichever same-named object the
-	// loader met first, which for libserver.so is Metamod's shim, and the
-	// handle (dlsym) and the bounds (scans) must describe the same image.
+	// Chosen from the loader's list, then opened by full path: dlopen by bare name returns the
+	// first same-named object (for libserver.so, Metamod's shim), but handle and bounds must
+	// describe the same image.
 	ImageBounds bounds;
 	bounds.wanted = file_name.c_str();
 	::dl_iterate_phdr(&CollectImageBounds, &bounds);

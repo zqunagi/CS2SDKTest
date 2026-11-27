@@ -1,23 +1,8 @@
-# CS2 gamedata for the gamedata test suite.
-#
-# Everything CounterStrikeSharp and its plugin ecosystem resolve out of band
-# lives here: byte signatures for unexported functions, vtable slots the SDK
-# does not declare, and struct byte offsets nobody publishes. The file is the
-# input of GamedataSuite, which resolves every entry against the live server
-# and exercises what it can - a key that only scans is a key nobody verified.
-#
-# Conventions, so a reader never has to guess what a number means:
-#   [signatures.<key>]   byte pattern, hex, '?'/xx as wildcard, resolved by
-#                        scanning the module named by library
-#   [vtables.<key>]      vtable slot index on the named class (0-based, as the
-#                        plugin ecosystem counts them)
+# Input of GamedataSuite.
+#   [signatures.<key>]   hex byte pattern, '?' as wildcard, scanned in the module named by library
+#   [vtables.<key>]      0-based vtable slot index on the named class
 #   [offsets.<key>]      byte offset inside a struct or object
-# windows/linux give per-platform values; a shared value is written once in
-# the platform-neutral `value`/`pattern` key.
-
-# ---------------------------------------------------------------------------
-# signatures - server.dll / libserver.so
-# ---------------------------------------------------------------------------
+# windows/linux give per-platform values; a shared value is written once as `value`/`pattern`.
 
 [signatures.UTIL_ClientPrintAll]
 library = "server"
@@ -124,12 +109,9 @@ library = "server"
 windows = "40 55 53 56 57 41 54 48 8D 6C 24 ? 48 81 EC ? ? ? ? 4D 8B E0"
 linux   = "55 66 0F EF C0 48 89 E5 41 57 41 56 41 55 49 89 FD 31 FF"
 
-# CTakeDamageInfo's default constructor (the "no damage yet" template the
-# game's own TakeDamageOld callers build their info from). TakeDamageOld
-# must not be handed a zeroed block: the constructor writes the vtable at
-# +0, FLT_MAX pairs at +32/+40, 1.0f at +128 and -1 handles at +232..248,
-# and the body walks those. The Windows pattern is the no-argument
-# constructor (server+0xfb2800, build 25947352); the other CTakeDamageInfo
+# CTakeDamageInfo's no-argument constructor. TakeDamageOld must not be handed a zeroed block:
+# the constructor writes the vtable at +0, FLT_MAX pairs at +32/+40, 1.0f at +128 and -1
+# handles at +232..248. The Windows pattern is server+0xfb2800 (build 25947352); the other
 # constructors there take a source object or the full argument list.
 [signatures.CTakeDamageInfo_Constructor]
 library = "server"
@@ -171,10 +153,6 @@ library = "server"
 windows = "48 83 3D ? ? ? ? ? 0F 95 C0 C3 CC CC CC CC C2"
 linux   = "48 8D 05 ? ? ? ? 48 83 38 ? 0F 95 C0 C3"
 
-# ---------------------------------------------------------------------------
-# vtables - slot indexes, 0-based, as the plugin ecosystem counts them
-# ---------------------------------------------------------------------------
-
 [vtables.CCSPlayerController_ChangeTeam]
 windows = 105
 linux   = 104
@@ -215,9 +193,7 @@ windows = 165
 linux   = 164
 
 [vtables.GameEventManager]
-# vtable slot of ISource2Server whose return value, minus 8, is the
-# IGameEventManager2 - the ecosystem's route. Nothing consumes it anymore,
-# so the row skips: the number is recorded, the slot is not decoded.
+# ISource2Server slot whose return value, minus 8, is the IGameEventManager2. Recorded only; the row skips.
 value = 93
 
 [vtables.CEntityResourceManifest_AddResource]
@@ -233,27 +209,19 @@ windows = 12
 linux   = 13
 
 [vtables.CServerSideClient]
-# not a slot either: CSS hands it to its RTTI FindVirtualTable as the expected
-# vtable-offset discriminator on Linux; Windows ignores it
+# Not a slot: CSS passes it to its RTTI FindVirtualTable as the vtable-offset discriminator on Linux; Windows ignores it.
 windows = 8
 linux   = -48
 
-# ---------------------------------------------------------------------------
-# offsets - byte offsets inside a struct or object
-# ---------------------------------------------------------------------------
-
 [offsets.GameEntitySystem]
-# where CGameEntitySystem* sits inside the GameResourceService object - the
-# same hypothesis GameEntitySystemSuite measures (0x58 / 0x50)
+# Where CGameEntitySystem* sits inside the GameResourceService object (0x58 / 0x50).
 windows = 88
 linux   = 80
 
 [offsets.CheckTransmitPlayerSlot]
-# offsetof(CCheckTransmitInfo, m_nPlayerSlot): where the player slot sits
-# inside each CCheckTransmitInfo the CheckTransmit hook is handed
+# offsetof(CCheckTransmitInfo, m_nPlayerSlot)
 value = 576
 
 [offsets.CTakeDamageInfo_HitGroup]
-# byte offset inside CTakeDamageInfo of the pointer chain CSS walks to the
-# hit group (m_unk104 in the ecosystem's layout)
+# CTakeDamageInfo offset of the pointer chain CSS walks to the hit group (m_unk104 in its layout).
 value = 104

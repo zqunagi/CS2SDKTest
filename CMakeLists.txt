@@ -1,16 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
 
-# =============================================================================
-#  CS2SDKTest - an exercise harness for s2sdk (cs2 branch)
-#
-#  One shared library, injected into the dedicated server: with LD_PRELOAD on
-#  Linux, and on Windows by cst_run.exe, which uses Microsoft Detours to start
-#  cs2.exe with the DLL in its import table. Its job
-#  is to use as much of the SDK as possible: call the engine interfaces and log
-#  what actually happened. After a game update, the log is what tells you which
-#  parts of s2sdk no longer match the game.
-# =============================================================================
-
 project(cs2sdktest
   VERSION 0.1.0
   DESCRIPTION "s2sdk surface diagnostics for Counter-Strike 2"
@@ -31,45 +20,31 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-# -----------------------------------------------------------------------------
-#  Options
-# -----------------------------------------------------------------------------
 set(CS2SDKTEST_S2SDK_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/s2sdk"
     CACHE PATH "Path to the s2sdk checkout (cs2 branch)")
-# Off by default: this library reads from the engine and allocates only for its
-# own containers, so no allocation crosses the module boundary. Turn it on if
-# that ever stops being true.
+# Off: no allocation crosses the module boundary. Turn on if that stops being true.
 option(CS2SDKTEST_USE_MEMOVERRIDE
        "Route new/delete through tier0's allocator (see comment)" OFF)
-# Not really optional: public/eiface.h includes network_connection.pb.h, so
-# every source file that reaches it needs the generated header. The switch
-# exists so a future SDK that drops the dependency can turn it off.
+# public/eiface.h includes network_connection.pb.h, so this is required in practice.
 option(CS2SDKTEST_WITH_PROTOBUF
        "Generate and link the SDK's protobuf sources (required by eiface.h)" ON)
 
-# Protos to run through protoc. network_connection is the one the SDK headers
-# demand; netmessages (+ its imports networkbasetypes, source2_steam_stats and
-# valveextensions) is what NetworkMessagesSuite needs to walk real net
-# messages - the generated CNETMsg_Tick is the round-trip subject.
+# network_connection is required by the SDK headers; netmessages (and its imports)
+# is for NetworkMessagesSuite (CNETMsg_Tick round trip).
 set(CS2SDKTEST_PROTO_FILES "network_connection;netmessages"
     CACHE STRING "s2sdk/common proto files to generate (without .proto)")
 
-# ON by default since KeyValues3Suite: it reads back a KeyValues3 the engine
-# wrote (ISource2Server::WriteStatusJson), and the KeyValues3 implementation is
-# compiled into the library rather than exported by tier0. With this off that
-# suite reports itself unavailable.
+# KeyValues3Suite reads back a KeyValues3 the engine wrote; the implementation is
+# compiled in, not exported by tier0. Off makes that suite report itself unavailable.
 option(CS2SDKTEST_TIER1_KEYVALUES3
        "Also compile tier1/keyvalues3.cpp into the library" ON)
-# ON by default since NetworkMessagesSuite: its serialization round trip needs
-# bf_write/bf_read, whose constructors are exported by no prebuilt library
-# (tier0 contains only netadr_t::Serialize/Unserialize). With this off that
-# suite reports every serialization method as SKIP.
+# bf_write/bf_read constructors are exported by no prebuilt library. Off makes
+# NetworkMessagesSuite report every serialization method as SKIP.
 option(CS2SDKTEST_TIER1_BITBUF
        "Also compile tier1/bitbuf.cpp into the library" ON)
 option(CS2SDKTEST_WARNINGS_AS_ERRORS
        "Treat warnings in this project's own sources as errors" OFF)
 
-# Library identity, written into every log header.
 set(CS2SDKTEST_DISPLAY_NAME "CS2 SDK Test")
 set(CS2SDKTEST_DESCRIPTION  "${PROJECT_DESCRIPTION}")
 set(CS2SDKTEST_AUTHOR       "unagi")
@@ -77,9 +52,6 @@ set(CS2SDKTEST_URL          "https://github.com/zqunagi/CS2SDKTest")
 set(CS2SDKTEST_LICENSE      "MIT")
 set(CS2SDKTEST_LOGTAG       "SDKTEST")
 
-# -----------------------------------------------------------------------------
-#  Dependencies
-# -----------------------------------------------------------------------------
 include(S2SDK)
 include(PluginVersion)
 if(CS2SDKTEST_WITH_PROTOBUF)
@@ -100,31 +72,17 @@ cs2sdktest_resolve_git_commit("${CMAKE_CURRENT_SOURCE_DIR}" CS2SDKTEST_GIT_COMMI
 cs2sdktest_resolve_sdk_revision("${CS2SDKTEST_S2SDK_DIR}" CS2SDKTEST_SDK_REVISION)
 cs2sdktest_full_version("${PROJECT_VERSION}" "${CS2SDKTEST_GIT_REVISION}" CS2SDKTEST_FULL_VERSION)
 
-# -----------------------------------------------------------------------------
-#  Package layout
-#
-#  The package is the contents of the server's game/csgo directory, so it is
-#  unzipped straight into <server>/game/csgo. Everything sits under one directory,
-#  cs2sdktest (the library's "home"), sorted by kind:
-#
-#    cs2sdktest/bin/libcs2sdktest.so          the library (Linux)
-#    cs2sdktest/bin/cst_run.sh                starts a server with it preloaded
-#    cs2sdktest/bin/cs2sdktest.dll            the library (Windows)
-#    cs2sdktest/bin/cst_run.exe               starts a server with it injected
-#    cs2sdktest/configs/gamedata.toml         its data file
-#    cs2sdktest/configs/cs2sdktest-meta.json  which build this is, for a run that
-#                                             died before the library wrote anything
-#
-#  Run logs and results are not part of the package: the library writes them to
-#  cs2sdktest/logs at run time (see fs::HomeDirectory).
-# -----------------------------------------------------------------------------
+# The package is unzipped into <server>/game/csgo; everything sits under cs2sdktest:
+#   cs2sdktest/bin/libcs2sdktest.so, cst_run.sh           (Linux)
+#   cs2sdktest/bin/cs2sdktest.dll, cst_run.exe            (Windows)
+#   cs2sdktest/configs/gamedata.toml
+#   cs2sdktest/configs/cs2sdktest-meta.json  build identity, for a run that died
+#                                            before the library wrote anything
+# Logs and results are written to cs2sdktest/logs at run time, not packaged.
 set(CS2SDKTEST_PACKAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/package")
 set(CS2SDKTEST_HOME_DIR "${CS2SDKTEST_PACKAGE_DIR}/cs2sdktest")
 set(CS2SDKTEST_PACKAGE_BIN_DIR "${CS2SDKTEST_HOME_DIR}/bin")
 
-# -----------------------------------------------------------------------------
-#  Generated sources
-# -----------------------------------------------------------------------------
 set(CS2SDKTEST_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 configure_file(
@@ -133,9 +91,8 @@ configure_file(
   @ONLY
 )
 
-# The revision header is rewritten by a target that runs on every build, so
-# the reported version follows commits and the dirty flag without a re-configure.
-# Generated here as well so the first compile has a header before that runs.
+# Rewritten on every build by cs2sdktest_revision; generated here too so the
+# first compile has a header.
 set(CS2SDKTEST_REVISION_HEADER "${CS2SDKTEST_GENERATED_DIR}/revision_gen.h")
 configure_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/templates/revision_gen.h.in"
@@ -143,10 +100,6 @@ configure_file(
   @ONLY
 )
 
-# The build metadata travels in the package. Whoever runs the package (the runner) can
-# then say which build it was even when the process died before the library
-# wrote anything itself: the engine going down first leaves no results file to
-# take the version from.
 set(CS2SDKTEST_PROJECT_NAME "${PROJECT_NAME}")
 set(CS2SDKTEST_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
 set(CS2SDKTEST_META_FILE "${CS2SDKTEST_HOME_DIR}/configs/cs2sdktest-meta.json")
@@ -188,9 +141,8 @@ configure_file(
 )
 
 if(NOT WIN32)
-  # The launcher sits next to the library: it finds the server from there, and the
-  # library finds its home directory from the same place. Copied with the execute
-  # bit spelled out rather than trusting the checkout to have kept it.
+  # The launcher must sit next to the library: both locate the home directory from there.
+  # The execute bit is set explicitly because the checkout may not keep it.
   file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/scripts/cst_run.sh"
     DESTINATION "${CS2SDKTEST_PACKAGE_BIN_DIR}"
     FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
@@ -201,9 +153,6 @@ if(NOT WIN32)
     "${CMAKE_CURRENT_SOURCE_DIR}/scripts/cst_run.sh")
 endif()
 
-# -----------------------------------------------------------------------------
-#  The library
-# -----------------------------------------------------------------------------
 set(CS2SDKTEST_SOURCES
   src/Entry.cpp
   src/plugin/Sweep.cpp
@@ -310,23 +259,16 @@ set(CS2SDKTEST_HEADERS
   src/testkit/BaselineLookup.h
 )
 
-# Source 2 libraries built on s2sdk compile these SDK translation units directly:
-# memoverride.cpp hands allocation to tier0 so memory crossing the module
-# boundary is freed by the allocator that made it.
-# entity2/*.cpp are the SDK's own implementations of GetEntityIdentity,
-# FindClassByName and the EntityInstance*Iter_t walkers - pure struct-offset
-# arithmetic with no engine symbol behind it. GameEntitySystemSuite calls them
-# on purpose: they are where a moved field produces a wrong answer rather than
-# a crash. They need a definition of GameEntitySystem(), which the suite
-# supplies.
+# entity2/*.cpp are the SDK's own GetEntityIdentity, FindClassByName and
+# EntityInstance*Iter_t implementations: pure struct-offset arithmetic, where a
+# moved field gives a wrong answer rather than a crash. They need a
+# GameEntitySystem() definition, which GameEntitySystemSuite supplies.
 set(CS2SDKTEST_SDK_SOURCES
   "${S2SDK_ROOT}/entity2/entitysystem.cpp"
   "${S2SDK_ROOT}/entity2/entityidentity.cpp"
 )
-# entitysystem.cpp's CreateEntityKeyValues / SpawnEntities construct and release
-# CEntityKeyValues, which entitykeyvalues.cpp defines on top of CKV3Arena from
-# tier0_perproject/keyvalues3.cpp (CS2SDKTEST_TIER1_KEYVALUES3). Without that
-# option those symbols stay undefined.
+# entitysystem.cpp uses CEntityKeyValues, defined by entitykeyvalues.cpp on top of
+# tier0_perproject/keyvalues3.cpp; without KEYVALUES3 those symbols stay undefined.
 if(CS2SDKTEST_TIER1_KEYVALUES3)
   list(APPEND CS2SDKTEST_SDK_SOURCES "${S2SDK_ROOT}/entity2/entitykeyvalues.cpp")
 else()
@@ -336,7 +278,6 @@ if(CS2SDKTEST_USE_MEMOVERRIDE)
   list(APPEND CS2SDKTEST_SDK_SOURCES "${S2SDK_ROOT}/public/tier0/memoverride.cpp")
 endif()
 
-# DllMain is the Windows loader entry; on Linux the constructor in Entry.cpp is.
 if(WIN32)
   list(APPEND CS2SDKTEST_SOURCES src/DllMain.cpp)
 endif()
@@ -348,15 +289,12 @@ add_library(cs2sdktest SHARED
   ${CS2SDKTEST_PROTO_SOURCES}
 )
 
-# The .def file is passed to the linker as /DEF:. Added here rather than to
-# CS2SDKTEST_SOURCES because source_group(TREE src) below only takes files under src.
+# Not in CS2SDKTEST_SOURCES: source_group(TREE src) below only takes files under src.
 if(WIN32)
   target_sources(cs2sdktest PRIVATE cmake/exports.def)
 endif()
 
-# memoverride.cpp and protoc output are both foreign code, and both are noisy.
-# Source-level options are appended after the target's, so a blanket disable
-# here wins over the warning set further down without affecting our own files.
+# Source-level options come after the target's, so -w wins over the warning set below.
 set(_foreign_sources ${CS2SDKTEST_SDK_SOURCES} ${CS2SDKTEST_PROTO_SOURCES})
 if(_foreign_sources)
   set_source_files_properties(${_foreign_sources} PROPERTIES
@@ -375,9 +313,7 @@ if(CS2SDKTEST_WITH_PROTOBUF)
   target_include_directories(cs2sdktest SYSTEM PRIVATE "${CS2SDKTEST_PROTO_OUT_DIR}")
 endif()
 
-# NetworkMessagesSuite's round trip compiles in only when bitbuf is present;
-# the define is how the .cpp knows which half of itself to build.
-# KeyValues3Suite is only meaningful with the SDK implementation compiled in.
+# The suites use these defines to select what they build.
 if(CS2SDKTEST_TIER1_KEYVALUES3)
   target_compile_definitions(cs2sdktest PRIVATE CS2SDKTEST_WITH_KEYVALUES3=1)
 endif()
@@ -391,8 +327,7 @@ add_dependencies(cs2sdktest cs2sdktest_revision)
 find_package(Threads REQUIRED)
 target_link_libraries(cs2sdktest PRIVATE s2sdk::s2sdk Threads::Threads)
 
-# Upstream s2sdk builds itself as C++20 (AMBuildScript, Oct 2026); matching it
-# keeps this library and the SDK headers under the same language rules.
+# Matches the C++ standard s2sdk builds itself with (AMBuildScript).
 target_compile_features(cs2sdktest PRIVATE cxx_std_20)
 set_target_properties(cs2sdktest PROPERTIES
   CXX_STANDARD 20
@@ -404,8 +339,7 @@ set_target_properties(cs2sdktest PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CS2SDKTEST_PACKAGE_BIN_DIR}"
 )
 
-# Multi-config generators append the config name to the output directory unless
-# told otherwise; the package layout has to stay as laid out above.
+# Multi-config generators would otherwise append the config name to the output directory.
 foreach(_config IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
   set_target_properties(cs2sdktest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY_${_config} "${CS2SDKTEST_PACKAGE_BIN_DIR}"
@@ -413,7 +347,6 @@ foreach(_config IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
   )
 endforeach()
 
-# Warnings for our own sources only - the SDK's are silenced in s2sdk::headers.
 if(MSVC)
   target_compile_options(cs2sdktest PRIVATE /W4)
   if(CS2SDKTEST_WARNINGS_AS_ERRORS)
@@ -427,23 +360,18 @@ else()
 endif()
 
 if(WIN32)
-  # Windows has no global symbol interposition, so there is no hygiene problem to
-  # solve: a DLL's exports are looked up in that DLL only. What it does need is
-  # ordinal 1, which Detours puts into cs2.exe's import table (exports.def).
+  # Needs ordinal 1, which Detours puts into cs2.exe's import table (exports.def).
   set(CS2SDKTEST_EXPORTS_DEF "${CMAKE_CURRENT_SOURCE_DIR}/cmake/exports.def")
   set_target_properties(cs2sdktest PROPERTIES LINK_DEPENDS "${CS2SDKTEST_EXPORTS_DEF}")
 else()
-  # Symbol hygiene is the point of this block. LD_PRELOAD puts this object ahead
-  # of every other library in the process, so any symbol it exports wins lookup
-  # for the engine too. The SDK's interfaces.a defines CreateInterface (and the
-  # g_p* globals); exported from here, the engine's own libtier0.so would resolve
-  # to ours. The version script exports nothing, and --exclude-libs hides what
-  # the static archives would otherwise leak. Nothing in this object needs to be
-  # found by name: the constructor is called by the loader, not looked up.
+  # LD_PRELOAD puts this object ahead of every other library, so any exported
+  # symbol wins lookup for the engine too (interfaces.a defines CreateInterface
+  # and the g_p* globals; the engine's libtier0.so would resolve to ours).
+  # The version script exports nothing and --exclude-libs hides what the static
+  # archives would leak. The loader calls the constructor; nothing is looked up by name.
   #
-  # cs2.json sets uses_system_cxxlib=false: the game ships an old libstdc++ and
-  # loading a library that expects a newer one crashes on the first std:: symbol,
-  # hence the static libstdc++/libgcc.
+  # The game ships an old libstdc++ (cs2.json: uses_system_cxxlib=false); a library
+  # expecting a newer one crashes on its first std:: symbol, hence static libstdc++/libgcc.
   set(CS2SDKTEST_EXPORTS_MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/exports.map")
   set_target_properties(cs2sdktest PROPERTIES
     LINK_DEPENDS "${CS2SDKTEST_EXPORTS_MAP}")
@@ -455,8 +383,7 @@ else()
     -Wl,-Bsymbolic
   )
 
-  # Fails the build when the object exports anything. Cheap, and the only thing
-  # standing between a mistake here and an engine that fails to start.
+  # Fails the build when the object exports anything.
   add_custom_command(TARGET cs2sdktest POST_BUILD
     COMMAND ${CMAKE_COMMAND}
       -DSO=$<TARGET_FILE:cs2sdktest>
@@ -469,15 +396,8 @@ endif()
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" PREFIX "src"
   FILES ${CS2SDKTEST_SOURCES} ${CS2SDKTEST_HEADERS})
 
-# -----------------------------------------------------------------------------
-#  The Windows launcher
-#
-#  Windows has no LD_PRELOAD, so cst_run.exe does what the shell script does on
-#  Linux and, in place of the environment variable, has Detours inject the DLL
-#  into cs2.exe as it starts. It sits next to the DLL and uses neither the SDK
-#  nor the SDK's compiler settings. Static CRT (S2SDK.cmake), so it runs on a
-#  machine without the VC redistributable.
-# -----------------------------------------------------------------------------
+# cst_run.exe uses neither the SDK nor its compiler settings; the static CRT
+# (S2SDK.cmake) keeps it free of the VC redistributable.
 if(WIN32)
   add_executable(cst_run tools/cst_run/main.cpp)
   target_link_libraries(cst_run PRIVATE detours::detours)
@@ -494,13 +414,9 @@ if(WIN32)
     set_target_properties(cst_run PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY_${_config} "${CS2SDKTEST_PACKAGE_BIN_DIR}")
   endforeach()
-  # The launcher is only useful with the library beside it.
   add_dependencies(cst_run cs2sdktest)
 endif()
 
-# -----------------------------------------------------------------------------
-#  Packaging / installation
-# -----------------------------------------------------------------------------
 install(TARGETS cs2sdktest
   LIBRARY DESTINATION "cs2sdktest/bin"
   RUNTIME DESTINATION "cs2sdktest/bin"

@@ -20,10 +20,7 @@ namespace
 
 LogLevel g_min_level = LogLevel::kInfo;
 std::FILE* g_log_file = nullptr;
-// A function-local static, not a global: on Linux the library's constructor runs
-// Start(), which opens the log, and that can happen before this file's own
-// globals are constructed (initialisation order across files follows the link
-// order, and Entry.cpp is linked first). First use constructs it.
+// Function-local: the library constructor can open the log before this file's globals are constructed.
 std::string& LogPathStorage()
 {
 	static std::string path;
@@ -59,14 +56,8 @@ const char* LevelPrefix(LogLevel level)
 	}
 }
 
-/**
- * Wraps `line` in a colour escape.
- *
- * The reset goes *before* the trailing newline: leaving it after means the
- * colour is still active while the terminal moves to the next line, which some
- * terminals render as a coloured gap and which corrupts the next line entirely
- * if the process dies in between.
- */
+// The colour reset goes before the trailing newline, so the colour cannot leak onto the next line
+// if the process dies in between.
 std::string Colorize(const char* escape, const char* line)
 {
 	const std::size_t length = std::strlen(line);
@@ -92,14 +83,11 @@ void WriteToFile(const char* text)
 		return;
 	}
 	std::fputs(text, g_log_file);
-	// Flushed every line on purpose - see the header. A buffered log loses
-	// exactly the lines that matter when a call takes the process down.
 	std::fflush(g_log_file);
 }
 
 void WriteToConsole(const char* text)
 {
-	// The server's console is this process's stdout.
 	std::fputs(text, stdout);
 	std::fflush(stdout);
 }
@@ -164,9 +152,7 @@ LogLevel GetLogLevel()
 void InitLogging()
 {
 #if CS2ST_WINDOWS
-	// Windows consoles only interpret ANSI escapes once virtual-terminal
-	// processing is enabled, and older ones cannot do it at all. Ask, and fall
-	// back to plain text rather than printing raw escape sequences.
+	// Windows consoles interpret ANSI escapes only with virtual-terminal processing; fall back to plain text.
 	bool vt_enabled = false;
 
 	const HANDLE out = ::GetStdHandle(STD_OUTPUT_HANDLE);

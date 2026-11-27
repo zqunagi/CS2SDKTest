@@ -1,22 +1,8 @@
-# =============================================================================
-#  Detours.cmake
-#
-#  Microsoft Detours, as the imported target detours::detours (STATIC).
-#
-#  Windows has no LD_PRELOAD. cst_run.exe starts cs2.exe suspended with
-#  DetourCreateProcessWithDllEx, which adds cs2sdktest.dll to the new process's
-#  import table before it runs a single instruction. That is the only part of
-#  Detours this project uses; the library itself hooks nothing.
-#
-#  Detours is built from source here rather than through its nmake makefiles, so
-#  it picks up this project's compiler, architecture and static CRT. The list of
-#  translation units is the one its own makefile builds; the per-architecture
-#  disassemblers are guarded by DETOURS_<ARCH> and compile to nothing on the
-#  others.
-#
-#  CS2SDKTEST_DETOURS_DIR points at an existing checkout (offline builds, a
-#  patched copy). Left empty, the pinned release is fetched.
-# =============================================================================
+# Microsoft Detours as detours::detours (STATIC), built from source so it picks
+# up this project's compiler and static CRT. Only DetourCreateProcessWithDllEx is
+# used (cst_run.exe). The translation units are those of its own makefile; the
+# per-architecture disassemblers compile to nothing on the other architectures.
+# CS2SDKTEST_DETOURS_DIR points at an existing checkout; empty fetches the pinned release.
 
 if(TARGET detours::detours)
   return()
@@ -28,8 +14,8 @@ set(CS2SDKTEST_DETOURS_TAG "v4.0.1" CACHE STRING "Detours release to fetch")
 
 if(NOT CS2SDKTEST_DETOURS_DIR)
   include(FetchContent)
-  # Detours has no CMakeLists.txt of its own to add; SOURCE_SUBDIR points at a
-  # directory that does not exist so that FetchContent only downloads it.
+  # SOURCE_SUBDIR names a nonexistent directory so FetchContent only downloads
+  # (Detours has no CMakeLists.txt).
   FetchContent_Declare(detours
     GIT_REPOSITORY https://github.com/microsoft/Detours.git
     GIT_TAG        ${CS2SDKTEST_DETOURS_TAG}
@@ -63,7 +49,6 @@ add_library(detours::detours ALIAS detours)
 
 target_include_directories(detours SYSTEM PUBLIC "${_detours_src}")
 target_compile_features(detours PRIVATE cxx_std_17)
-# Foreign code, compiled but not maintained here.
 target_compile_options(detours PRIVATE /w)
 set_target_properties(detours PROPERTIES FOLDER "third_party")
 

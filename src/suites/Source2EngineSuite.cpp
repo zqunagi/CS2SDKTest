@@ -27,11 +27,8 @@ namespace
 /** The store AppID, which is what GetAppID reports. */
 constexpr unsigned int kCounterStrike2AppId = 730;
 
-/**
- * GetStatsAppID reports the *content* app instead, not the store app - CS2 is
- * built out of a separate set of apps from the 730 storefront entry, and the
- * exact one shifts between branches. Observed: 2347771.
- */
+// GetStatsAppID reports a content app, not the 730 store app; the exact one shifts
+// between branches. Observed: 2347771.
 const unsigned int kStatsAppIds[] = {2347771, 2347772, 2347773};
 
 bool IsKnownStatsAppId(unsigned int app_id)
@@ -52,18 +49,11 @@ constexpr int kUniversePublic = 1;
 /** Player slot used for the read-only per-player queries. */
 constexpr int kProbeSlot = 0;
 
-/**
- * A spawn group handle that is not expected to be loaded. The point is not the
- * answer but whether the call survives being handed a handle it does not know.
- */
+// A spawn group handle that is not expected to be loaded.
 constexpr SpawnGroupHandle_t kUnknownSpawnGroup = 0;
 
-/**
- * Handed to ISource2Engine::RequestScreenshot. The engine may keep the pointer
- * and call back later, so it has static storage duration instead of living on
- * the stack of the call that queued it. Every slot declines the data (false),
- * which tells the engine it still owns and frees the buffer.
- */
+// Passed to RequestScreenshot. The engine may keep the pointer and call back later, so it has
+// static storage duration. Every slot declines the data (false): the engine keeps ownership.
 class CountingScreenshotCallback final : public IScreenshotCallback
 {
 public:
@@ -121,8 +111,6 @@ bool Source2EngineSuite::Acquire(TestContext& context)
 
 	if (engine_ == nullptr)
 	{
-		// Worth distinguishing "engine2 is not loaded" from "engine2 is loaded
-		// but no longer answers this version": the second one is the finding.
 		const Module& engine_module = context.GetModule("engine2");
 		if (!engine_module.IsValid())
 		{
@@ -157,13 +145,6 @@ void Source2EngineSuite::ExerciseCalls(TestContext& context)
 	NoteSideEffectingCalls(context);
 }
 
-// -----------------------------------------------------------------------------
-//  AppSystemInfo_t - what IAppSystem::GetDependencies returns
-//
-//  The one registration for this type: every other suite's AppSystem walks the
-//  same array and only reads its two strings.
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::InspectAppSystemInfo(TestContext& context)
 {
 	context.Note("[AppSystemInfo_t] struct layout - first entry of GetDependencies");
@@ -182,23 +163,13 @@ void Source2EngineSuite::InspectAppSystemInfo(TestContext& context)
 	inspect.HexDump();
 }
 
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots of the vtable
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::ExerciseAppSystem(TestContext& context)
 {
 	context.Note("[IAppSystem] base slots - if these are wrong, nothing below means anything");
 
-	// Every one of these has a value the engine can only sensibly return one
-	// answer for, which is what makes them a vtable alignment check rather than
-	// just a liveness check. A GetTier() that comes back as 71 is not a weird
-	// tier, it is a different function.
-
 	CS2ST_CALL(context, "IAppSystem::GetTier", {
 		const AppSystemTier_t tier = engine_->GetTier();
-		// Compared as int: the enum's underlying type may be unsigned, which
-		// would make a "< 0" check on the enum itself vacuously false.
+		// Compared as int: the enum's underlying type may be unsigned.
 		const int tier_value = static_cast<int>(tier);
 		context.Detail("-> %s (%d)", TierName(tier), tier_value);
 		if (tier_value < 0 || tier_value > static_cast<int>(APP_SYSTEM_TIER_OTHER))
@@ -217,9 +188,7 @@ void Source2EngineSuite::ExerciseAppSystem(TestContext& context)
 		}
 	});
 
-	// GetBuildType is slot 10, added on CS2. The SDK's own CBaseAppSystem does
-	// not implement it, so a wrong answer here is the canary for that whole
-	// family of vtable problems.
+	// GetBuildType is slot 10, added on CS2; the SDK's own CBaseAppSystem does not implement it.
 	CS2ST_CALL(context, "IAppSystem::GetBuildType", {
 		const BuildType_t build = engine_->GetBuildType();
 		context.Detail("-> %d", static_cast<int>(build));
@@ -237,9 +206,7 @@ void Source2EngineSuite::ExerciseAppSystem(TestContext& context)
 			return;
 		}
 
-		// Terminated by a {nullptr, nullptr} entry. Capped because walking a
-		// garbage pointer until it happens to hit two nulls is how a probe
-		// turns into a hang instead of a crash.
+		// Terminated by a {nullptr, nullptr} entry; capped so a garbage pointer cannot hang.
 		int count = 0;
 		while (count < 64 && deps[count].m_pModuleName != nullptr)
 		{
@@ -254,8 +221,6 @@ void Source2EngineSuite::ExerciseAppSystem(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IAppSystem::QueryInterface", {
-		// Asking an interface for itself is the one query guaranteed to be
-		// meaningful without knowing what else this object implements.
 		void* self = engine_->QueryInterface(INTERFACEVERSION_VENGINESERVER);
 		context.Detail("-> %p%s", self,
 			(self == static_cast<void*>(engine_)) ? " (itself)" : "");
@@ -269,10 +234,6 @@ void Source2EngineSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  ISource2Engine
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::ExerciseSource2Engine(TestContext& context)
 {
 	context.Note("[ISource2Engine]");
@@ -284,8 +245,7 @@ void Source2EngineSuite::ExerciseSource2Engine(TestContext& context)
 	CS2ST_CALL(context, "ISource2Engine::GetTimescale", {
 		const float timescale = engine_->GetTimescale();
 		context.Detail("-> %.4f", timescale);
-		// host_timescale is clamped well inside this on any real server, so a
-		// value outside it means we read a float out of the wrong place.
+		// host_timescale is clamped well inside this range.
 		if (!(timescale > 0.0f && timescale <= 100.0f))
 		{
 			context.Fail("implausible timescale");
@@ -302,10 +262,8 @@ void Source2EngineSuite::ExerciseSource2Engine(TestContext& context)
 		}
 	});
 
-	// SetTimescale is only exercised when the timescale is already 1: GetTimescale
-	// reports the value multiplied with host_timescale, so writing back any other
-	// reading could compound the two and leave the server at a different speed
-	// for every suite after this one.
+	// Only exercised at timescale 1: GetTimescale reports the value multiplied with host_timescale,
+	// so writing back any other reading could compound the two.
 	CS2ST_CALL(context, "IVEngineServer2::SetTimescale", {
 		const float before = engine_->GetTimescale();
 		if (std::fabs(before - 1.0f) > 0.0001f)
@@ -330,9 +288,7 @@ void Source2EngineSuite::ExerciseSource2Engine(TestContext& context)
 	context.SkipCall("ISource2Engine::GetEntityLumpForTemplate",
 		"returns an entity lump the engine allocates for the caller; five unidentified "
 		"parameters and no known release path");
-	// Last in the interface because a dedicated server has no renderer: these two
-	// are the calls most likely to be answered by a null where a render context
-	// should be, and the fault guard is what turns that into a logged result.
+	// A dedicated server has no renderer; a null render context is the likely fault here.
 	CS2ST_CALL(context, "ISource2Engine::RequestScreenshot", {
 		const int before = g_screenshot_callback.calls;
 		engine_->RequestScreenshot(&g_screenshot_callback, nullptr);
@@ -349,17 +305,12 @@ void Source2EngineSuite::ExerciseSource2Engine(TestContext& context)
 	context.SkipCall("ISource2Engine::UnknownFunc2", "unidentified in the SDK");
 }
 
-// -----------------------------------------------------------------------------
-//  IVEngineServer2 - server and host state
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 {
 	context.Note("[IVEngineServer2] server state");
 
 	CS2ST_CALL(context, "IVEngineServer2::GetAppID", {
-		// The store app, unlike GetStatsAppID above which reports the content
-		// app. Two different numbers from two neighbouring calls is correct.
+		// The store app, unlike GetStatsAppID (content app).
 		const uint32 app_id = engine_->GetAppID();
 		context.Detail("-> %u", app_id);
 		if (app_id != kCounterStrike2AppId && !IsKnownStatsAppId(app_id))
@@ -408,8 +359,7 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IVEngineServer2::GetGameDir", {
-		// Heap allocation disabled: a fault mid-call skips every destructor
-		// between there and the guard, and a stack-only buffer cannot leak.
+		// Heap allocation disabled: a fault mid-call skips destructors, and a stack-only buffer cannot leak.
 		CBufferStringN<256> game_dir(false);
 		engine_->GetGameDir(game_dir);
 		context.Detail("-> \"%s\"", game_dir.Get());
@@ -455,8 +405,7 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IVEngineServer2::IsMapValid", {
-		// A name no map will ever have: a true here means the function is not
-		// the one we think it is.
+		// A name no map will ever have.
 		const int valid = engine_->IsMapValid("cs2sdktest_no_such_map");
 		context.Detail("-> %d for a nonexistent map", valid);
 		if (valid != 0)
@@ -470,8 +419,7 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 			engine_->IsGenericPrecached("cs2sdktest/no_such_resource") ? "true" : "false");
 	});
 
-	// Precaching is after the IsGenericPrecached probe above on purpose: that
-	// query is only meaningful while the name is still unknown to the engine.
+	// After the IsGenericPrecached probe on purpose: that query needs the name still unknown.
 	CS2ST_CALL(context, "IVEngineServer2::PrecacheGeneric", {
 		context.Detail("-> %d for a nonexistent resource (no preload)",
 			engine_->PrecacheGeneric("cs2sdktest/no_such_resource", false));
@@ -534,8 +482,7 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 		}
 	});
 
-	// ---- demo / TV recording: reads only. Starting or stopping a recording is a
-	// ---- one-way change (StopRecordingDemo needs a CGameInfo we cannot build).
+	// Demo / TV recording: reads only; StopRecordingDemo needs a CGameInfo we cannot build.
 
 	CS2ST_CALL(context, "IVEngineServer2::IsTvRecording", {
 		context.Detail("-> %s", engine_->IsTvRecording() ? "true" : "false");
@@ -560,8 +507,6 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 		}
 	});
 
-	// ---- HLTV replay: global state reads.
-
 	CS2ST_CALL(context, "IVEngineServer2::IsHltvReplayBufferAvailable", {
 		context.Detail("-> %s", engine_->IsHltvReplayBufferAvailable() ? "true" : "false");
 	});
@@ -570,8 +515,7 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 		context.Detail("-> %s", engine_->IsAnyHltvReplayActive() ? "true" : "false");
 	});
 
-	// ---- round trips: write back exactly what was just read, so the end state is
-	// ---- the start state and the second read is the oracle.
+	// Round trips: write back exactly what was read; the second read is the oracle.
 
 	CS2ST_CALL(context, "IVEngineServer2::SetGamestatsData", {
 		CGamestatsData* before = engine_->GetGamestatsData();
@@ -595,14 +539,13 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 		}
 	});
 
-	// Benchmark mode is off on any server this runs against; writing false is the
-	// identity.
+	// Benchmark mode is off here; writing false is the identity.
 	CS2ST_CALL(context, "IVEngineServer2::SetDedicatedServerBenchmarkMode", {
 		engine_->SetDedicatedServerBenchmarkMode(false);
 		context.Detail("set to false (the normal state)");
 	});
 
-	// A zero-length amnesty is the only kind that cannot excuse a real long frame.
+	// A zero-length amnesty cannot excuse a real long frame.
 	CS2ST_CALL(context, "IVEngineServer2::SetFrameTimeAmnesty", {
 		engine_->SetFrameTimeAmnesty("cs2sdktest", 0, 0.0f);
 		const char* amnesty = engine_->GetFrameTimeAmnesty(false);
@@ -615,8 +558,6 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 		context.Detail("tag set with a zero duration");
 	});
 
-	// ---- output: harmless text.
-
 	CS2ST_CALL(context, "IVEngineServer2::LogPrint", {
 		engine_->LogPrint("cs2sdktest: Source2EngineSuite LogPrint probe\n");
 		context.Detail("-> IsLogEnabled=%s", engine_->IsLogEnabled() ? "true" : "false");
@@ -626,8 +567,6 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 		engine_->ServerCommand("echo cs2sdktest: Source2EngineSuite ServerCommand probe\n");
 		context.Detail("queued an echo");
 	});
-
-	// ---- HLTV relay / chat ban: arguments chosen to be no-ops.
 
 	CS2ST_CALL(context, "IVEngineServer2::SetHLTVChatBan", {
 		// Un-banning an invalid SteamID: nothing to change.
@@ -658,10 +597,6 @@ void Source2EngineSuite::ExerciseEngineState(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  IVEngineServer2 - world groups
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::ExerciseWorldGroups(TestContext& context)
 {
 	context.Note("[IVEngineServer2] world groups");
@@ -675,8 +610,7 @@ void Source2EngineSuite::ExerciseWorldGroups(TestContext& context)
 		}
 	});
 
-	// Both sides, because the high bit marks client-side groups and a slot shift
-	// would show up as the two answers swapping.
+	// Both sides: the high bit marks client-side groups.
 	CS2ST_CALL(context, "IVEngineServer2::GetFirstWorldGroupId", {
 		context.Detail("-> server 0x%08x, client 0x%08x",
 			engine_->GetFirstWorldGroupId(false).m_nId,
@@ -705,8 +639,7 @@ void Source2EngineSuite::ExerciseWorldGroups(TestContext& context)
 		const WorldGroupId_t first = engine_->GetFirstWorldGroupId(false);
 		if (!engine_->IsWorldGroupValid(first))
 		{
-			// Nothing loaded yet; asking for the name of a group that does not
-			// exist is an out-of-range table read, which tests nothing.
+			// Nothing loaded: a nonexistent group name is an out-of-range table read.
 			context.SkipCall("IVEngineServer2::GetWorldGroupName",
 				"no valid server world group (first id 0x%08x)", first.m_nId);
 			return;
@@ -728,19 +661,13 @@ void Source2EngineSuite::ExerciseWorldGroups(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  IVEngineServer2 - per-player reads
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::ExercisePlayerQueries(TestContext& context)
 {
 	context.Note("[IVEngineServer2] player queries (slot %d)", kProbeSlot);
 
 	if (globals_ == nullptr)
 	{
-		// Without globals there is no way to know the slot range is even sane,
-		// and handing the engine an out-of-range slot is a good way to crash
-		// for a reason that says nothing about the SDK.
+		// Without globals the slot range is unknown; an out-of-range slot crashes the engine.
 		context.SkipCall("IVEngineServer2::<player queries>",
 			"GetServerGlobals did not return; slot range unknown");
 		return;
@@ -752,10 +679,7 @@ void Source2EngineSuite::ExercisePlayerQueries(TestContext& context)
 		return;
 	}
 
-	// The slot need not be occupied. These are all reads, and the answer for an
-	// empty slot is as good a probe as the answer for a full one - what is
-	// being checked is that the call returns at all and returns something of
-	// the right shape.
+	// The slot need not be occupied.
 	const CPlayerSlot slot(kProbeSlot);
 
 	CS2ST_CALL(context, "IVEngineServer2::GetPlayerUserId", {
@@ -795,19 +719,13 @@ void Source2EngineSuite::ExercisePlayerQueries(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IVEngineServer2::GetSplitScreenPlayerAttachToEdict", {
-		// The SDK reworked the split-screen trio in the Oct 2026 update: this
-		// slot now returns the attached player's slot instead of an edict_t*,
-		// and GetNumSplitScreenUsersAttachedToEdict is gone from the interface.
-		// An unattached slot answers with an invalid slot - the value shape the
-		// SDK's own CPlayerSlot API promises.
+		// Returns the attached player's slot; an unattached slot answers with an invalid slot.
 		const CPlayerSlot attached = engine_->GetSplitScreenPlayerAttachToEdict(slot);
 		context.Detail("-> slot %d, valid=%s", attached.Get(),
 			attached.IsValid() ? "true" : "false");
 	});
 
 	CS2ST_CALL(context, "IVEngineServer2::GetSplitScreenPlayerForEdict", {
-		// The other survivor of the trio, same reworked shape: a CPlayerSlot
-		// back instead of an edict_t*.
 		const CPlayerSlot split =
 			engine_->GetSplitScreenPlayerForEdict(slot, 0);
 		context.Detail("-> slot %d, valid=%s", split.Get(),
@@ -824,9 +742,7 @@ void Source2EngineSuite::ExercisePlayerQueries(TestContext& context)
 			engine_->GetClientListening(slot, slot) ? "true" : "false");
 	});
 
-	// IsUserIDInUse / GetLoadingProgressForUserID were TERROR-era leftovers
-	// the 2026-10 SDK removed; GetClientDeltaTick is the named resident of
-	// that vtable neighbourhood now. -1 is the documented invalid-slot answer.
+	// -1 is the documented invalid-slot answer.
 	CS2ST_CALL(context, "IVEngineServer2::GetClientDeltaTick", {
 		context.Detail("-> %d for the empty slot (SDK documents -1 as invalid)",
 			engine_->GetClientDeltaTick(slot));
@@ -870,20 +786,16 @@ void Source2EngineSuite::ExercisePlayerQueries(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IVEngineServer2::Message_DetermineMulticastRecipients", {
-		// usepas=false skips the PVS lookup, so the origin does not matter and no
-		// live level is needed; the output is a local bit vector. Pre-zeroed so a
-		// call that writes nothing reads as 0 rather than as stack garbage.
+		// usepas=false skips the PVS lookup, so no live level is needed. Pre-zeroed so a
+		// call that writes nothing reads as 0.
 		CPlayerBitVec recipients;
 		std::memset(static_cast<void*>(&recipients), 0, sizeof(recipients));
 		engine_->Message_DetermineMulticastRecipients(false, Vector(0.0f, 0.0f, 0.0f), recipients);
 		context.Detail("-> %d recipient bit(s) set", CountSetBits(&recipients, sizeof(recipients)));
 	});
 
-	// -------------------------------------------------------------------------
-	//  Slot-mutating calls. Only made on a slot that is provably empty: no net
-	//  channel and no user id. The slot is in range (checked above), so the
-	//  engine indexes its client table safely and finds nothing to act on.
-	// -------------------------------------------------------------------------
+	// Slot-mutating calls: only on a slot that is provably empty (no net channel, no user id)
+	// and in range, so the engine finds nothing to act on.
 
 	bool slot_empty = false;
 	CS2ST_CALL(context, "IVEngineServer2::<probe slot occupancy>", {
@@ -944,8 +856,7 @@ void Source2EngineSuite::ExercisePlayerQueries(TestContext& context)
 		context.Detail("returned for the empty slot");
 	});
 
-	// Written back unchanged, so the voice routing ends where it began and the
-	// re-read is the oracle.
+	// Written back unchanged; the re-read is the oracle.
 	CS2ST_CALL(context, "IVEngineServer2::SetClientListening", {
 		const bool before = engine_->GetClientListening(slot, slot);
 		const bool result = engine_->SetClientListening(slot, slot, before);
@@ -974,10 +885,6 @@ void Source2EngineSuite::ExercisePlayerQueries(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  IVEngineServer2 - spawn groups
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::ExerciseSpawnGroups(TestContext& context)
 {
 	context.Note("[IVEngineServer2] spawn groups");
@@ -1004,8 +911,7 @@ void Source2EngineSuite::ExerciseSpawnGroups(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IVEngineServer2::IsSpawnGroupLoadedForClient", {
-		// An invalid slot has no client, so the engine answers false before it
-		// looks at the handle.
+		// An invalid slot has no client, so the engine answers false before looking at the handle.
 		const bool loaded = engine_->IsSpawnGroupLoadedForClient(CPlayerSlot(-1), kUnknownSpawnGroup);
 		context.Detail("-> %s for slot -1", loaded ? "true" : "false");
 		if (loaded)
@@ -1015,15 +921,13 @@ void Source2EngineSuite::ExerciseSpawnGroups(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IVEngineServer2::GetAllSpawnGroupsWithPVS", {
-		// Both vectors are outputs and local, so this is a read of engine state.
 		CUtlVector<SpawnGroupHandle_t> groups;
 		CUtlVector<IPVS*> pvs;
-		// The engine grows both; see UtlVectorGuard for the Windows heap mismatch.
+		// The engine grows both vectors: Windows heap mismatch, see UtlVectorGuard.
 		UtlVectorGuard<decltype(groups)> groups_guard(groups);
 		UtlVectorGuard<decltype(pvs)> pvs_guard(pvs);
 		engine_->GetAllSpawnGroupsWithPVS(&groups, &pvs);
 		context.Detail("-> %d group(s), %d PVS", groups.Count(), pvs.Count());
-		// Two outputs of one call describe the same set of groups.
 		if (groups.Count() != pvs.Count())
 		{
 			context.Suspect("%d groups but %d PVS pointers", groups.Count(), pvs.Count());
@@ -1042,10 +946,6 @@ void Source2EngineSuite::ExerciseSpawnGroups(TestContext& context)
 
 }
 
-// -----------------------------------------------------------------------------
-//  CGlobalVars - the one struct this interface hands out
-// -----------------------------------------------------------------------------
-
 void Source2EngineSuite::InspectGlobalVars(TestContext& context)
 {
 	context.Note("[CGlobalVars] struct layout - two passes, one per declaring "
@@ -1058,21 +958,11 @@ void Source2EngineSuite::InspectGlobalVars(TestContext& context)
 		return;
 	}
 
-	// One inspector per declaring class, base first. Splitting them is what
-	// puts CGlobalVarsBase in the struct-coverage registry under its own name -
-	// merged into the derived pass it is invisible there, and the next suite to
-	// need it cannot tell it is already covered.
-	//
-	// The base pass is aimed at the CGlobalVarsBase subobject through a cast
-	// rather than at globals_ directly. Same address here (single inheritance,
-	// primary base), but the cast is what stays correct if the chain ever grows
-	// a second base.
+	// One inspector per declaring class, base first, so CGlobalVarsBase is registered in the
+	// struct-coverage registry under its own name. The base pass is aimed at the subobject
+	// through a cast, which stays correct if a second base is ever added.
 	StructInspector base(context, "CGlobalVarsBase",
 		static_cast<const CGlobalVarsBase*>(globals_), sizeof(CGlobalVarsBase));
-
-	// Fields are listed in declaration order so the log reads down the struct;
-	// that is what makes "the first failure is where it diverged" legible.
-	// Offsets come from offsetof() on purpose - see StructInspector.h.
 
 	base.Float ("realtime",       offsetof(CGlobalVarsBase, realtime));
 	base.Int32 ("framecount",     offsetof(CGlobalVarsBase, framecount), 0, INT32_MAX);
@@ -1080,15 +970,11 @@ void Source2EngineSuite::InspectGlobalVars(TestContext& context)
 	                                 offsetof(CGlobalVarsBase, absoluteframetime));
 	base.Float ("absoluteframetime_unbounded",
 	                                 offsetof(CGlobalVarsBase, absoluteframetime_unbounded));
-	// A client count cannot be negative - that is the type talking, not the
-	// game. No upper bound here: server limits are a policy question, and
-	// encoding one would make this check stop being about layout.
+	// No upper bound: server limits are policy, and this check is about layout.
 	base.Int32 ("maxClients",     offsetof(CGlobalVarsBase, maxClients), 0, INT32_MAX);
 
-	// The five placeholder-named fields (renamed upstream as their meanings
-	// were recovered) report the region between maxClients and
-	// m_pfnWarningFunc where an inserted field would hide. Reported, never
-	// judged - their types are still guesses upstream.
+	// These fields cover the region between maxClients and m_pfnWarningFunc where an inserted
+	// field would hide. Reported, never judged: their types are still guesses upstream.
 	base.Int32 ("m_nCurrentTickThisFrame",
 	                                 offsetof(CGlobalVarsBase, m_nCurrentTickThisFrame));
 	base.Int32 ("m_nTotalTicksThisFrame",
@@ -1110,13 +996,9 @@ void Source2EngineSuite::InspectGlobalVars(TestContext& context)
 
 	base.Bool  ("m_bInSimulation",
 	                                 offsetof(CGlobalVarsBase, m_bInSimulation));
-	// Observed holding 0xFF on a live server. CGlobalVarsBase's constructor is
-	// empty, so any field the engine never writes keeps whatever the allocator
-	// left there - and a release server has no reason to touch an assertion
-	// switch. The surrounding fields are the evidence that this is stale memory
-	// rather than misalignment: tickcount at 0x44 and mapname at 0x60 both read
-	// correctly, and a layout that had slipped at 0x41 could not repair itself
-	// by 0x44.
+	// Observed holding 0xFF on a live server: CGlobalVarsBase's constructor is empty, so an
+	// unwritten field keeps allocator garbage. Not misalignment: tickcount at 0x44 and mapname
+	// at 0x60 both read correctly.
 	base.Bool  ("m_bEnableAssertions",
 	                                 offsetof(CGlobalVarsBase, m_bEnableAssertions),
 	                                 kMayBeUninitialized);
@@ -1135,9 +1017,7 @@ void Source2EngineSuite::InspectGlobalVars(TestContext& context)
 
 	base.Summarize();
 
-	// The derived pass carries only what CGlobalVars declares itself. string_t
-	// on this branch is a struct wrapping a single const char*, so its memory is
-	// a pointer and String() applies.
+	// string_t on this branch wraps a single const char*, so String() applies.
 	StructInspector inspect(context, "CGlobalVars", globals_, sizeof(CGlobalVars));
 	inspect.String("mapname",        offsetof(CGlobalVars, mapname));
 	inspect.String("startspot",      offsetof(CGlobalVars, startspot));
@@ -1149,24 +1029,14 @@ void Source2EngineSuite::InspectGlobalVars(TestContext& context)
 
 	inspect.Summarize();
 
-	// Printed last, and only here: this dump covers the whole object, so the
-	// base pass has no reason to repeat its prefix.
 	inspect.HexDump();
 }
-
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-// -----------------------------------------------------------------------------
 
 void Source2EngineSuite::NoteSideEffectingCalls(TestContext& context)
 {
 	context.Note("[IVEngineServer2] not called - no argument is known that leaves "
 	             "state the later suites rely on untouched");
 
-	// Listed rather than omitted. A reader needs to be able to tell "this was
-	// checked and is fine" from "nobody ever looked at this", and an absent
-	// row cannot say which. Everything whose arguments can be made harmless
-	// (empty slot, written-back values, TEST-NET addresses) is called above.
 	context.SkipCall("IVEngineServer2::ChangeLevel",
 		"changes the map out from under the other suites");
 	context.SkipCall("IVEngineServer2::ClientCommandKeyValues",

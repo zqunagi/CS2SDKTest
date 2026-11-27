@@ -9,17 +9,14 @@ namespace cs2st
 {
 
 /**
- * Dumps the running game's schema and compares the part of it that the SDK
- * also declares by hand.
+ * Compares the part of the engine's schema that the SDK also declares by hand.
  *
- * Two oracles that never saw each other: the engine's own reflection data
- * (what Source2SchemaDumper reads), and the compiler's view of the SDK headers
- * (sizeof / offsetof / enumerator values). A disagreement means the SDK is
- * stale or wrong for this game build - which is the finding, not a test bug,
- * so a mismatch is reported as is and the suite is never bent to hide it.
+ * Two independent oracles: the engine's reflection data (Source2SchemaDumper)
+ * and the compiler's view of the SDK headers (sizeof / offsetof / enumerator
+ * values). A disagreement is the finding, reported as is, never bent to hide it.
  *
- * The full dump goes to schema-dump.json next to results.json. It is not part
- * of the published results; only the per-class verdicts are.
+ * The full dump goes to schema-dump.json next to results.json and is not part
+ * of the published results.
  */
 class SchemaDiffSuite : public ITestSuite
 {

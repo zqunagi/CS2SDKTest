@@ -73,24 +73,16 @@ bool SamePath(const char* a, const char* b)
 	}
 }
 
-/**
- * pfnAlloc for the calls that let the caller own the allocation. Using this
- * module's malloc keeps allocation and free on one heap (the probe frees what
- * it is handed with free()); CS2SDKTEST_USE_MEMOVERRIDE is off.
- */
+// pfnAlloc for calls that let the caller own the allocation: this module's malloc keeps allocation and free on one
+// heap (the probe frees with free()); CS2SDKTEST_USE_MEMOVERRIDE is off.
 void* ProbeAlloc(const char* /*file_name*/, unsigned bytes)
 {
 	return std::malloc(bytes != 0 ? bytes : 1);
 }
 
-/**
- * Raw storage for a container the engine fills with its own allocations
- * (CUtlBuffer, CUtlVector<CUtlString>). The object is constructed in place and
- * never destroyed: its destructor would free engine-allocated memory on this
- * module's heap, and a cross-heap free aborts the process. The few bytes that
- * stay allocated go back to the OS when the process exits. One instance per
- * call site; each site runs once per process.
- */
+// Raw storage for a container the engine fills with its own allocations (CUtlBuffer, CUtlVector<CUtlString>). Built in
+// place and never destroyed: the destructor would free engine memory on this module's heap and a cross-heap free
+// aborts the process. One instance per call site; each site runs once per process.
 template <typename T>
 struct LeakedObject
 {
@@ -117,10 +109,7 @@ const char* const kScratchFileW = "cstmp_fs/w.bin";
 // where any real file resolves.
 const char* const kScratchPathId = "cstmp_pathid";
 
-/**
- * Appends printf-formatted text. A row keeps only its last Detail, so a row
- * that makes several calls builds its text here and reports it once.
- */
+// Appends printf-formatted text; a row keeps only its last Detail, so multi-call rows build their text here.
 void AppendF(std::string& out, const char* format, ...)
 {
 	char piece[512];
@@ -161,10 +150,6 @@ FileFindHandle_t InvalidFindHandle()
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool FileSystemSuite::Acquire(TestContext& context)
 {
@@ -210,10 +195,6 @@ void FileSystemSuite::ExerciseCalls(TestContext& context)
 	ExerciseScratchCalls(context);
 	NoteSideEffectingCalls(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots
-// -----------------------------------------------------------------------------
 
 void FileSystemSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -274,10 +255,6 @@ void FileSystemSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Shutdown", "would shut the file system down");
 	context.SkipCall("IAppSystem::Disconnect", "would tear down file system interfaces");
 }
-
-// -----------------------------------------------------------------------------
-//  Name-based queries
-// -----------------------------------------------------------------------------
 
 void FileSystemSuite::ExerciseFileQueries(TestContext& context)
 {
@@ -361,10 +338,6 @@ void FileSystemSuite::ExerciseFileQueries(TestContext& context)
 
 	// SetFileWritable is called in ExerciseScratchCalls, on a cstmp_ file.
 }
-
-// -----------------------------------------------------------------------------
-//  Handle I/O: one read-only handle, walked through every handle method
-// -----------------------------------------------------------------------------
 
 void FileSystemSuite::ExerciseHandleIo(TestContext& context)
 {
@@ -521,12 +494,9 @@ void FileSystemSuite::ExerciseHandleIo(TestContext& context)
 		}
 	});
 
-	// The engine allocates the CUtlBuffer storage; ~CUtlBuffer would free it here
-	// with this module's CRT free, which crashed the process (heap critical
-	// failure, not an exception SEH can turn into a CRASHED row). The buffer is
-	// built in leaked storage and never destroyed.
+	// The engine allocates the CUtlBuffer storage; ~CUtlBuffer would free it with this module's CRT free, which crashed
+	// the process (heap critical failure, not an SEH-catchable exception). Built in leaked storage, never destroyed.
 	CS2ST_CALL(context, "IFileSystem::ReadToBuffer", {
-		// Intentional leak: never destroyed, freed when the process exits.
 		static LeakedObject<CUtlBuffer> storage;
 		CUtlBuffer* buf = storage.Construct();
 		fs_->Seek(handle, 0, FILESYSTEM_SEEK_HEAD);
@@ -575,10 +545,6 @@ void FileSystemSuite::ExerciseHandleIo(TestContext& context)
 	// cstmp_ file; the probe handle stays read-only.
 }
 
-// -----------------------------------------------------------------------------
-//  Whole-file reads into caller buffers
-// -----------------------------------------------------------------------------
-
 void FileSystemSuite::ExerciseBufferReads(TestContext& context)
 {
 	context.Note("[IFileSystem] whole-file reads; the file length has several routes");
@@ -586,7 +552,6 @@ void FileSystemSuite::ExerciseBufferReads(TestContext& context)
 	// Fills a CUtlBuffer with engine-allocated storage; see ReadToBuffer for why
 	// the buffer is built in leaked storage and never destroyed.
 	CS2ST_CALL(context, "IFileSystem::ReadFile", {
-		// Intentional leak: never destroyed, freed when the process exits.
 		static LeakedObject<CUtlBuffer> storage;
 		CUtlBuffer* buf = storage.Construct();
 		const int64 size = fs_->Size(kProbeFile, kProbePathId);
@@ -620,10 +585,6 @@ void FileSystemSuite::ExerciseBufferReads(TestContext& context)
 	// WriteFile and CopyAFile are called in ExerciseScratchCalls, on cstmp_ files.
 	context.SkipCall("IFileSystem::UnzipFile", "needs a zip archive to extract and this suite has none; extraction writes to disk");
 }
-
-// -----------------------------------------------------------------------------
-//  Path resolution and search paths
-// -----------------------------------------------------------------------------
 
 void FileSystemSuite::ExercisePaths(TestContext& context)
 {
@@ -667,10 +628,8 @@ void FileSystemSuite::ExercisePaths(TestContext& context)
 		context.Detail("-> %s, \"%.200s\"", YesNo(ok), paths.Get());
 	});
 
-	// The engine allocates the vector's array; the vector is built in leaked
-	// storage and never destroyed (a cross-heap free aborts the process).
+	// The engine allocates the vector's array; built in leaked storage, never destroyed.
 	CS2ST_CALL(context, "IFileSystem::GetSearchPathsForPathID", {
-		// Intentional leak: never destroyed, freed when the process exits.
 		static LeakedObject<CUtlVector<CUtlString>> storage;
 		CUtlVector<CUtlString>* paths = storage.Construct();
 		fs_->GetSearchPathsForPathID(kProbePathId, GET_SEARCH_PATH_ALL, *paths);
@@ -766,10 +725,6 @@ void FileSystemSuite::ExercisePaths(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Directory finds
-// -----------------------------------------------------------------------------
-
 void FileSystemSuite::ExerciseFinds(TestContext& context)
 {
 	context.Note("[IFileSystem] directory finds");
@@ -802,10 +757,8 @@ void FileSystemSuite::ExerciseFinds(TestContext& context)
 		fs_->FindClose(find);
 	});
 
-	// Both fill a CUtlVector<CUtlString> with engine-allocated storage; the
-	// vectors are built in leaked storage and never destroyed.
+	// Both fill a CUtlVector<CUtlString> with engine-allocated storage, built in leaked storage and never destroyed.
 	CS2ST_CALL(context, "IFileSystem::FindFileAbsoluteList", {
-		// Intentional leak: never destroyed, freed when the process exits.
 		static LeakedObject<CUtlVector<CUtlString>> storage;
 		CUtlVector<CUtlString>* found = storage.Construct();
 		fs_->FindFileAbsoluteList(*found, kProbeFile, kProbePathId);
@@ -825,7 +778,6 @@ void FileSystemSuite::ExerciseFinds(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "IFileSystem::GetAvailableDrives", {
-		// Intentional leak: never destroyed, freed when the process exits.
 		static LeakedObject<CUtlVector<CUtlString>> storage;
 		CUtlVector<CUtlString>* drives = storage.Construct();
 		fs_->GetAvailableDrives(*drives);
@@ -839,10 +791,6 @@ void FileSystemSuite::ExerciseFinds(TestContext& context)
 		context.Detail("%s", text.c_str());
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  The file-name dictionary
-// -----------------------------------------------------------------------------
 
 void FileSystemSuite::ExerciseNameDictionary(TestContext& context)
 {
@@ -884,10 +832,6 @@ void FileSystemSuite::ExerciseNameDictionary(TestContext& context)
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Statistics, UGC / VPK state and the rest of the read-only getters
-// -----------------------------------------------------------------------------
 
 void FileSystemSuite::ExerciseMiscState(TestContext& context)
 {
@@ -995,10 +939,6 @@ void FileSystemSuite::ExerciseMiscState(TestContext& context)
 		context.Detail("-> %s", YesNo(ok));
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Scratch objects: calls that write, copy, rename, delete or mount
-// -----------------------------------------------------------------------------
 
 void FileSystemSuite::ExerciseScratchCalls(TestContext& context)
 {
@@ -1119,7 +1059,6 @@ void FileSystemSuite::ExerciseScratchCalls(TestContext& context)
 	// WriteFile takes a CUtlBuffer this suite fills (storage is the engine's
 	// allocator via the imported Put), so the buffer is never destroyed.
 	CS2ST_CALL(context, "IFileSystem::WriteFile", {
-		// Intentional leak: never destroyed, freed when the process exits.
 		static LeakedObject<CUtlBuffer> storage;
 		static const char payload[] = "cs2sdktest-writefile";
 		const int length = static_cast<int>(sizeof(payload) - 1);
@@ -1235,7 +1174,6 @@ void FileSystemSuite::ExerciseScratchCalls(TestContext& context)
 		context.SkipCall("IFileSystem::SetFileWritable", "no scratch file to change");
 	}
 
-	// ---- search paths: the scratch directory mounted under cstmp_pathid ----
 
 	if (b_ready && !scratch_dir_full.empty())
 	{
@@ -1346,7 +1284,6 @@ void FileSystemSuite::ExerciseScratchCalls(TestContext& context)
 		}
 	});
 
-	// ---- clean-up: also the rows for the delete calls ----
 
 	// Outside the macro: a braced list's commas would split the macro arguments.
 	const char* const scratch_files[] = { kScratchFileA, kScratchFileB, kScratchFileC, kScratchFileW };
@@ -1442,10 +1379,6 @@ void FileSystemSuite::ExerciseScratchCalls(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Everything that changes state
-// -----------------------------------------------------------------------------
-
 void FileSystemSuite::NoteSideEffectingCalls(TestContext& context)
 {
 	context.Note("[IFileSystem] global state-changing slots with no way to put the state back: not called");
@@ -1458,7 +1391,6 @@ void FileSystemSuite::NoteSideEffectingCalls(TestContext& context)
 	// implementation, so it is neither read nor deleted (it is left allocated),
 	// and the overload below cannot get a head object to fill.
 	CS2ST_CALL(context, "IFileSystem::LoadKeyValues(type,filename,pathID)", {
-		// Intentional leak: the result is never deleted, freed when the process exits.
 		KeyValues* kv = fs_->LoadKeyValues(IFileSystem::TYPE_VMT, kProbeFile, kProbePathId);
 		context.Detail("-> %p (left allocated, not read)", static_cast<void*>(kv));
 	});
@@ -1473,10 +1405,8 @@ void FileSystemSuite::NoteSideEffectingCalls(TestContext& context)
 	context.SkipCall("IFileSystem::SetVPKSignatureVerification", "changes the key and callbacks used to verify VPKs mounted afterwards");
 	context.SkipCall("IFileSystem::MarkVPKAsUntrustedAddon", "marks a mounted VPK untrusted for the whole session");
 
-	// EnableBlockingFileAccessTracking, IsBlockingFileAccessEnabled and
-	// RetrieveBlockingFileAccessInfo sit behind #if defined(TRACK_BLOCKING_IO)
-	// in the SDK header, which this project does not define: they are not
-	// vtable slots here, so they get no row (audit-coverage.sh lists them).
+	// EnableBlockingFileAccessTracking, IsBlockingFileAccessEnabled and RetrieveBlockingFileAccessInfo sit behind
+	// #if defined(TRACK_BLOCKING_IO) in the SDK header, which this project does not define: no vtable slots, no row.
 }
 
 } // namespace cs2st

@@ -143,8 +143,7 @@ bool CreateDirectories(const std::string& path)
 		return true;
 	}
 
-	// Walk forward creating each component; the leading separator on POSIX is
-	// the root itself and must not be created.
+	// The leading separator on POSIX is the root and must not be created.
 	for (std::size_t i = 1; i <= path.size(); ++i)
 	{
 		if (i != path.size() && !IsSeparator(path[i]))
@@ -264,15 +263,12 @@ std::string HomeDirectory()
 		return override_dir;
 	}
 
-	// <home>/bin/<library>  ->  <home>
 	const std::string binary = LibraryPath();
-	const std::string bin_dir = DirectoryName(binary);       // <home>/bin
-	const std::string home_dir = DirectoryName(bin_dir);     // <home>
+	const std::string bin_dir = DirectoryName(binary);
+	const std::string home_dir = DirectoryName(bin_dir);
 	if (bin_dir.empty() || home_dir.empty() || BaseName(bin_dir) != "bin")
 	{
-		// On Linux dladdr reports the path the library was given, so a relative
-		// LD_PRELOAD value lands here too. Saying so beats quietly writing to the
-		// wrong place, and once is enough: every consumer asks again.
+		// dladdr reports the path the library was given, so a relative LD_PRELOAD value lands here; say so once.
 		static bool warned = false;
 		if (!warned)
 		{

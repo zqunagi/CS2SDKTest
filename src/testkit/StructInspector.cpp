@@ -13,47 +13,26 @@ namespace cs2st
 namespace
 {
 
-/**
- * Values a float field in a game struct could actually hold. Times, ratios and
- * intervals all sit well inside this; a float read out of the wrong offset
- * lands outside it or is not finite at all.
- */
+// Magnitude limit for a plausible game float.
 constexpr float kMaxPlausibleFloat = 1.0e9f;
 
-/**
- * How far String() looks for a terminator before concluding the field is not a
- * char* at all.
- *
- * Deliberately much larger than the preview buffer, and unrelated to it: a
- * string being longer than what gets printed is not evidence of anything. Only
- * the absence of a terminator anywhere in this window is.
- */
+// How far String() scans for a terminator; independent of (and much larger than) the
+// preview buffer.
 constexpr std::size_t kMaxStringScan = 4096;
 
-/** The first 64 KiB is the null guard region and is never mapped. */
+// The first 64 KiB is the null guard region and is never mapped.
 constexpr std::uintptr_t kNullGuardLimit = 0x10000;
 
-/**
- * User-space addresses on x86-64 stay under 2^47 on both platforms - the top
- * bits of a canonical user pointer are zero. Bytes that are really a float or
- * two packed ints almost always violate this.
- */
+// User-space addresses on x86-64 stay under 2^47 on both platforms.
 constexpr std::uintptr_t kUserAddressLimit = std::uintptr_t(1) << 47;
 
-/**
- * Address plausibility, without any alignment requirement.
- *
- * @param require_alignment  True for object pointers, which point at aligned
- *                           objects. Must be false for char*: string literals
- *                           are packed into .rodata one after another and land
- *                           on arbitrary bytes, so demanding alignment there
- *                           rejects perfectly good pointers.
- */
+// `require_alignment` is true for object pointers and must be false for char*
+// (string literals are packed in .rodata at arbitrary bytes).
 bool LooksLikePointer(std::uintptr_t value, bool require_alignment)
 {
 	if (value == 0)
 	{
-		return true; // a null field is perfectly normal
+		return true;
 	}
 	if (value < kNullGuardLimit)
 	{
@@ -75,13 +54,7 @@ bool IsPrintable(unsigned char ch)
 	return ch >= 0x20 && ch < 0x7F;
 }
 
-/**
- * Names the byte as a well-known fill pattern, if it is one.
- *
- * A field holding 0xFF or 0xCD is far more likely to be memory nobody wrote
- * than a misread of real data, and saying so in the message saves the reader
- * from re-deriving it.
- */
+// Names the byte as a well-known fill pattern (e.g. 0xFF, 0xCD), if it is one.
 const char* FillPatternNote(unsigned char byte)
 {
 	switch (byte)
@@ -169,13 +142,10 @@ void StructInspector::Check(const std::string& target, std::size_t offset, std::
 
 	++checked_;
 
-	// Per field rather than per struct: if the pointer we were handed is
-	// garbage, the first field faults and the rest still get their turn.
+	// Per field so a garbage base pointer faults only that field.
 	const CallOutcome outcome = context_.RunCall(target, body);
 
-	// kSuspect is deliberately not counted as a failure: it means the value is
-	// explained, and letting it drive "first divergence" would point the
-	// reader at a field that is fine.
+	// kSuspect is not counted as a failure, so it cannot become the "first divergence".
 	if (outcome != CallOutcome::kOk &&
 		outcome != CallOutcome::kSkipped &&
 		outcome != CallOutcome::kSuspect)
@@ -193,16 +163,11 @@ void StructInspector::Check(const std::string& target, std::size_t offset, std::
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  Field checks
-// -----------------------------------------------------------------------------
-
 void StructInspector::Bool(const char* field, std::size_t offset, unsigned flags)
 {
 	const std::string target = Target(field);
 	Check(target, offset, 1, [&]() {
-		// Read as a byte, never as bool: reading it as bool lets the compiler
-		// collapse any non-zero to true, destroying the evidence.
+		// Read as a byte: a bool read collapses any non-zero to true.
 		const unsigned char raw = *BytesAt(offset);
 		context_.Detail("@0x%02zx = %u", offset, raw);
 		if (raw > 1)
@@ -238,8 +203,6 @@ void StructInspector::String(const char* field, std::size_t offset, unsigned fla
 		std::uintptr_t value = 0;
 		std::memcpy(&value, BytesAt(offset), sizeof(value));
 
-		// Alignment is not required here - see the header. A string literal
-		// lands wherever the linker packed it.
 		if (!LooksLikePointer(value, false))
 		{
 			context_.Detail("@0x%02zx = 0x%016llx", offset,
@@ -253,24 +216,16 @@ void StructInspector::String(const char* field, std::size_t offset, unsigned fla
 			return;
 		}
 
-		// Dereferencing is the actual test. If the pointer is plausible but
-		// not mapped this faults, and the guard turns that into the finding.
+		// Dereferencing is the test: an unmapped pointer faults and the guard reports it.
 		const char* text = reinterpret_cast<const char*>(value);
 		char preview[64];
 		std::size_t length = 0;
 		bool terminated = false;
 		bool printable = true;
 
-		// Two lengths, not one, and conflating them was a real bug: how far the
-		// scan looks for a terminator is the test, while the preview only decides
-		// how much gets printed. Tying the first to the second reported every
-		// string longer than the buffer as a broken layout - including help text
-		// this plugin had registered itself and was reading back verbatim, which
-		// is the strongest evidence available that the offset was right.
-		//
-		// The scan is still bounded. An offset that is not a char* points at
-		// bytes with no terminator among them, and walking those unbounded is how
-		// a probe stops being a probe.
+		// The scan length (the test) is separate from the preview length (what is
+		// printed); a string longer than the preview is not a layout failure. The
+		// scan is bounded because a non-char* offset has no terminator to find.
 		while (length < kMaxStringScan)
 		{
 			const unsigned char ch = static_cast<unsigned char>(text[length]);
@@ -281,10 +236,8 @@ void StructInspector::String(const char* field, std::size_t offset, unsigned fla
 			}
 			if (length < sizeof(preview) - 1)
 			{
-				// Printability is judged only over the bytes actually shown. A
-				// long string that is legible for its first 63 characters is a
-				// string; demanding the whole of it be printable would start
-				// failing on embedded newlines and UTF-8 in engine help text.
+				// Printability is judged over the previewed bytes only; engine help text
+				// contains embedded newlines and UTF-8 further in.
 				if (!IsPrintable(ch))
 				{
 					printable = false;
@@ -352,7 +305,6 @@ void StructInspector::Int32(const char* field, std::size_t offset)
 	Check(target, offset, sizeof(std::int32_t), [&]() {
 		std::int32_t value = 0;
 		std::memcpy(&value, BytesAt(offset), sizeof(value));
-		// Reported, not judged: every bit pattern is a legal int32.
 		context_.Detail("@0x%02zx = %d", offset, value);
 	});
 }
@@ -481,10 +433,6 @@ void StructInspector::Raw(const char* field, std::size_t offset, std::size_t wid
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Output
-// -----------------------------------------------------------------------------
-
 void StructInspector::HexDump(std::size_t extra_bytes, std::size_t max_bytes)
 {
 	if (base_ == nullptr)
@@ -494,9 +442,7 @@ void StructInspector::HexDump(std::size_t extra_bytes, std::size_t max_bytes)
 
 	const std::size_t body = size_ < max_bytes ? size_ : max_bytes;
 
-	// Copied out through the guard rather than read straight from the printer
-	// loop, so a bad base pointer produces one recorded line instead of a
-	// half-written dump and a dead process.
+	// Copied out through the guard so a bad base pointer yields one recorded line.
 	std::vector<unsigned char> bytes(body, 0);
 	bool body_read = false;
 	context_.RunCall(Target("<hexdump>"), [&]() {
@@ -510,10 +456,8 @@ void StructInspector::HexDump(std::size_t extra_bytes, std::size_t max_bytes)
 		return;
 	}
 
-	// The bytes past sizeof are the point of the exercise: a field appended by
-	// the game is invisible from inside the SDK's declaration. Reading them is
-	// knowingly out of bounds, so it gets its own guarded step - the instance
-	// really might end exactly there.
+	// Bytes past sizeof reveal fields the game appended. Knowingly out of bounds, so a
+	// separate guarded step: the instance may end exactly there.
 	std::size_t tail = 0;
 	if (extra_bytes > 0 && body == size_)
 	{
@@ -562,9 +506,8 @@ void StructInspector::HexDump(std::size_t extra_bytes, std::size_t max_bytes)
 			ascii[i] = IsPrintable(byte) ? static_cast<char>(byte) : '.';
 		}
 
-		// Marked per row rather than with a divider line: sizeof is rarely a
-		// multiple of 16, so a divider would sit in the middle of a row and
-		// imply a boundary that is not there.
+		// Marked per row: sizeof is rarely a multiple of 16, so a divider line would
+		// fall mid-row.
 		const char* marker = "";
 		if (tail > 0 && row + 16 > body)
 		{
@@ -588,8 +531,7 @@ void StructInspector::Summarize()
 	context_.Note("%s: %zu of %zu field(s) failed, %zu suspect",
 		type_name_, failed_, checked_, suspect_);
 
-	// Misalignment accumulates, so the first bad offset is where the layout
-	// actually diverged; everything after it is fallout from the same cause.
+	// Misalignment accumulates: the first bad offset is where the layout diverged.
 	if (first_failure_offset_ != SIZE_MAX)
 	{
 		context_.Note("first divergence at @0x%02zx (%s) - fields after it are "

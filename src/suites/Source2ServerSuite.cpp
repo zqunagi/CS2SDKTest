@@ -86,18 +86,13 @@ void Source2ServerSuite::ExerciseCalls(TestContext& context)
 	NoteSideEffectingCalls(context);
 }
 
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
-
 void Source2ServerSuite::ExerciseAppSystem(TestContext& context)
 {
 	context.Note("[IAppSystem] base slots - if these are wrong, nothing below means anything");
 
 	CS2ST_CALL(context, "IAppSystem::GetTier", {
 		const AppSystemTier_t tier = server_->GetTier();
-		// Compared as int: the enum's underlying type may be unsigned, which
-		// would make a "< 0" check on the enum itself vacuously false.
+		// Compared as int: the enum's underlying type may be unsigned.
 		const int tier_value = static_cast<int>(tier);
 		context.Detail("-> %s (%d)", TierName(tier), tier_value);
 		if (tier_value < 0 || tier_value > static_cast<int>(APP_SYSTEM_TIER_OTHER))
@@ -133,8 +128,7 @@ void Source2ServerSuite::ExerciseAppSystem(TestContext& context)
 			return;
 		}
 
-		// Capped: walking a garbage pointer until it happens to hit two nulls
-		// turns a probe into a hang instead of a crash.
+		// Capped so a garbage pointer cannot turn into a hang.
 		int count = 0;
 		while (count < 64 && deps[count].m_pModuleName != nullptr)
 		{
@@ -158,10 +152,6 @@ void Source2ServerSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down game DLL interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  Read-only server state
-// -----------------------------------------------------------------------------
-
 void Source2ServerSuite::ExerciseServerState(TestContext& context)
 {
 	context.Note("[ISource2Server] server state");
@@ -180,9 +170,7 @@ void Source2ServerSuite::ExerciseServerState(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2Server::IsValveDS", {
-		// unk_001 until the 2026-10 SDK named it. We are not a Valve dedicated
-		// server, so false is the expected answer - and the one cross-check this
-		// row has: true on a community box would mean the slot moved.
+		// Not a Valve dedicated server: false is expected; true would mean the slot moved.
 		context.Detail("-> %s", server_->IsValveDS() ? "true" : "false");
 	});
 
@@ -192,23 +180,19 @@ void Source2ServerSuite::ExerciseServerState(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2Server::ShouldTimeoutClient", {
-		// userID -1 is never a live client, so this is a query about nobody.
+		// userID -1 is never a live client.
 		context.Detail("-> %s for userID -1 at 0s",
 			server_->ShouldTimeoutClient(-1, 0.0f) ? "true" : "false");
 	});
 
 	CS2ST_CALL(context, "ISource2Server::GetMatchmakingTags", {
-		// The (char*, size_t) era ended in the 2026-10 SDK: the pair of tag
-		// getters now share one shape, CBufferString, with GetMatchmakingGameData
-		// below - same heap-allocation-off trick too.
 		CBufferStringN<512> tags(false);
 		server_->GetMatchmakingTags(tags);
 		context.Detail("-> \"%s\"", tags.Get());
 	});
 
 	CS2ST_CALL(context, "ISource2Server::GetMatchmakingGameData", {
-		// Heap allocation disabled: a fault mid-call skips every destructor
-		// between there and the guard, and a stack-only buffer cannot leak.
+		// Heap allocation disabled: a fault mid-call skips destructors, and a stack-only buffer cannot leak.
 		CBufferStringN<512> data(false);
 		server_->GetMatchmakingGameData(data);
 		context.Detail("-> \"%s\"", data.Get());
@@ -234,11 +218,7 @@ void Source2ServerSuite::ExerciseServerState(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2Server::GetBugReportAttachment", {
-		// GetSpawnDebugInterface until the 2026-10 SDK reworked the slot into
-		// the bug-report pipeline. Index 0 is attachment slot zero, not an
-		// entity; the callee decides whether it has anything to attach. The
-		// out-strings are read-only to us, and CUtlBuffer's stack form cannot
-		// leak, so the probe stays honest without any structure of ours.
+		// Index 0 is attachment slot zero, not an entity.
 		CUtlBuffer buf;
 		CUtlString name;
 		CUtlString description;
@@ -254,8 +234,7 @@ void Source2ServerSuite::ExerciseServerState(TestContext& context)
 		context.Detail("-> %p", static_cast<void*>(server_->GetToolGameSimulationAPI()));
 	});
 
-	// Returns a forward-declared-only type, so the pointer is all this row can
-	// honestly say - same shape as GetToolGameSimulationAPI above it.
+	// Returns a forward-declared-only type: only the pointer can be reported.
 	CS2ST_CALL(context, "ISource2Server::GetDebugOverlays", {
 		context.Detail("-> %p",
 			static_cast<void*>(server_->GetDebugOverlays()));
@@ -265,9 +244,7 @@ void Source2ServerSuite::ExerciseServerState(TestContext& context)
 		context.Detail("-> %p", server_->GetEconItemSystem());
 	});
 
-	// The GC identity getters: nullary, read-only, and only meaningful with a GC
-	// connection this sweep's community box does not have - 0 is the expected
-	// answer, which is exactly what makes a non-zero answer a finding.
+	// GC identity getters: only meaningful with a GC connection, which this server lacks; 0 is expected.
 	CS2ST_CALL(context, "ISource2Server::GetMatchID", {
 		context.Detail("-> %llu", static_cast<unsigned long long>(server_->GetMatchID()));
 	});
@@ -277,8 +254,7 @@ void Source2ServerSuite::ExerciseServerState(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISource2Server::FilterPlayerCounts", {
-		// Writes through its arguments rather than to server state, so the
-		// only thing mutated is our own stack.
+		// Writes only through its arguments.
 		int humans = 0;
 		int human_slots = 0;
 		int bots = 0;
@@ -287,23 +263,11 @@ void Source2ServerSuite::ExerciseServerState(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  List-returning calls
-//
-//  These are the most valuable calls in the interface for this project's
-//  purpose. Each one makes the game enumerate a set the SDK has a matching
-//  constant or enum for - hit groups, activities, characters - so the *contents*
-//  are a direct read of something a game update can change out from under a
-//  plugin, without any interface version moving at all.
-// -----------------------------------------------------------------------------
-
 void Source2ServerSuite::ExerciseEnumerations(TestContext& context)
 {
 	context.Note("[ISource2Server] enumerations - contents are the finding here");
 
 	CS2ST_CALL(context, "ISource2Server::GetHitGroupInfo", {
-		// GetHitGroupEnumInfo until the 2026-10 SDK renamed it; parameters and
-		// vtable slot are unchanged, so the row keeps comparing against old logs.
 		CUtlVector<int> values;
 		UtlVectorGuard<decltype(values)> values_guard(values);
 		CUtlVector<CUtlString> names;
@@ -338,20 +302,7 @@ void Source2ServerSuite::ExerciseEnumerations(TestContext& context)
 		context.Detail("-> %d event(s)", events.Count());
 		NoteListPreview(context, events);
 	});
-
-	// GetCharacterList and the whole econ/model-name family were removed from
-	// the interface in the Oct 2026 SDK rework (moved behind the save-game
-	// slots that now close the vtable); the tail-of-vtable section below
-	// carries their successors.
 }
-
-// -----------------------------------------------------------------------------
-//  Lookups, policy questions and no-op notifications with inert arguments
-//
-//  Every name below is one no game content will have, every id one no entity or
-//  client holds, so each call answers from its rules alone and changes nothing
-//  later suites look at.
-// -----------------------------------------------------------------------------
 
 void Source2ServerSuite::ExerciseLookups(TestContext& context)
 {
@@ -388,8 +339,7 @@ void Source2ServerSuite::ExerciseLookups(TestContext& context)
 		}
 	});
 
-	// ---- VData / subclass scopes: a null scope matches any, so a nonexistent
-	// ---- name is what makes the answer small and checkable.
+	// VData / subclass scopes: a null scope matches any, so a nonexistent name keeps the answer small.
 
 	CS2ST_CALL(context, "ISource2Server::GetVDataClassName", {
 		const char* name = server_->GetVDataClassName(kNoSuchName, nullptr);
@@ -401,14 +351,9 @@ void Source2ServerSuite::ExerciseLookups(TestContext& context)
 		context.Detail("-> %s", name != nullptr ? name : "(null)");
 	});
 
-	// Observed: both of these SIGSEGV at address 0, for a nonexistent scope and
-	// for the empty one the SDK documents as "matches any". The SDK declares a
-	// reference return, and reading through a null one is exactly that fault -
-	// but the fault could equally be inside the engine, and a reference cannot be
-	// null-checked (the compiler may assume it is not). So the same slot is called
-	// through a pointer-returning signature, identical in the ABI, and the pointer
-	// is checked before anything reads it. If this still crashes, it is inside the
-	// engine and not our read.
+	// Observed: both SIGSEGV at address 0 (nonexistent scope, and the empty one the SDK documents
+	// as "matches any"). A reference return cannot be null-checked, so the same slot is called
+	// through a pointer-returning signature (identical ABI); a crash then is inside the engine.
 	using SubclassNamesFn = const CUtlVector<CUtlString>* (ISource2Server::*)(const char*);
 
 	CS2ST_CALL(context, "ISource2Server::GetSubclassNamesInScope", {
@@ -472,8 +417,7 @@ void Source2ServerSuite::ExerciseLookups(TestContext& context)
 		context.Detail("-> %s for two nonexistent classes", derived ? "true" : "false");
 	});
 
-	// ---- save pipeline: queries, and a path computation, on a save that does
-	// ---- not exist. Nothing here starts, drives or finishes a save.
+	// Save pipeline: queries and a path computation on a save that does not exist.
 
 	bool pending = false;
 	CS2ST_CALL(context, "ISource2Server::IsAsyncSaveInProgress", {
@@ -517,8 +461,6 @@ void Source2ServerSuite::ExerciseLookups(TestContext& context)
 			addon.Get() != nullptr ? addon.Get() : "(null)");
 	});
 
-	// ---- policy questions about nobody.
-
 	CS2ST_CALL(context, "ISource2Server::GetClientConnectRejectReason", {
 		const int reason = static_cast<int>(server_->GetClientConnectRejectReason(no_steam_id));
 		context.Detail("-> %d for an invalid SteamID", reason);
@@ -535,8 +477,6 @@ void Source2ServerSuite::ExerciseLookups(TestContext& context)
 			server_->ShouldHoldGameServerReservation(0.0f) ? "true" : "false");
 	});
 
-	// ---- notifications with a payload that carries nothing.
-
 	CS2ST_CALL(context, "ISource2Server::ServerConVarChanged", {
 		server_->ServerConVarChanged("cs2sdktest_no_such_cvar", "0");
 		context.Detail("returned for a convar that does not exist");
@@ -552,24 +492,17 @@ void Source2ServerSuite::ExerciseLookups(TestContext& context)
 		context.Detail("returned");
 	});
 
-	// SDK: all four do nothing in CS2. Called anyway - a slot that starts doing
-	// something is the kind of change a rename in the SDK would otherwise hide.
+	// The SDK documents all four as no-ops in CS2.
 	CS2ST_CALL(context, "ISource2Server::unk_301", { server_->unk_301(); context.Detail("returned"); });
 	CS2ST_CALL(context, "ISource2Server::unk_302", { server_->unk_302(); context.Detail("returned"); });
 	CS2ST_CALL(context, "ISource2Server::unk_303", { server_->unk_303(); context.Detail("returned"); });
 	CS2ST_CALL(context, "ISource2Server::unk_304", { server_->unk_304(); context.Detail("returned"); });
 }
 
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-// -----------------------------------------------------------------------------
-
 void Source2ServerSuite::NoteSideEffectingCalls(TestContext& context)
 {
 	context.Note("[ISource2Server] not called - would change server state");
 
-	// Listed rather than omitted: a reader needs to tell "checked and fine"
-	// from "nobody ever looked", and an absent row cannot say which.
 	context.SkipCall("ISource2Server::GameFrame",
 		"advances the world by a tick");
 	context.SkipCall("ISource2Server::PreWorldUpdate",
@@ -601,10 +534,8 @@ void Source2ServerSuite::NoteSideEffectingCalls(TestContext& context)
 	context.SkipCall("ISource2Server::ServerConVarChanged",
 		"runs convar change handling");
 
-	// Everything not listed here is called, with inert arguments, in
-	// ExerciseLookups / ExerciseServerState. What remains needs a type the SDK
-	// only forward-declares, an object from the engine's heap, a live player, or
-	// would change state the later suites read.
+	// Not listed above: needs a forward-declared-only type, an engine-heap object, a live player,
+	// or would change state later suites read.
 	context.SkipCall("ISource2Server::GetNavMeshData",
 		"CNavData is only forward-declared, so there is nothing to size an out-struct with");
 	context.SkipCall("ISource2Server::GetTaggedConVarList",

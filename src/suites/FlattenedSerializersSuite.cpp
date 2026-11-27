@@ -47,8 +47,7 @@ typedef CUtlVector<CUtlString> StringVec_t;
 
 // A path vector that outgrows its fixed buffer is heap allocated through the
 // tier0 allocator; on Windows its destructor would free that with the plugin's
-// CRT, so the holder lets go of it instead. A few KB leaked per call, as
-// UtlVectorGuard does for CUtlVector.
+// CRT, so the holder leaks it instead (a few KB per call, as UtlVectorGuard does).
 class PathVecHolder
 {
 public:
@@ -84,10 +83,6 @@ const char* Str(const char* text)
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool FlattenedSerializersSuite::Acquire(TestContext& context)
 {
@@ -141,17 +136,12 @@ void FlattenedSerializersSuite::ExerciseCalls(TestContext& context)
 	NoteSkippedCalls(context);
 }
 
-// -----------------------------------------------------------------------------
-//  Calls that only need the serializer
-// -----------------------------------------------------------------------------
-
 void FlattenedSerializersSuite::ExerciseSerializer(TestContext& context, const CSerializedEntity* entity)
 {
 	const FlattenedSerializerDesc_t desc = entity->m_AssociatedSerializer;
 	context.Note("[IFlattenedSerializers] serializer \"%s\" taken from the baseline at %p",
 		Str(desc.m_name.String()), static_cast<const void*>(entity));
 
-	// The first field the baseline carries, as a packed and as an unpacked path.
 	PackedFieldPath_t first_packed = 0;
 	bool have_first = false;
 	if (entity->m_pFieldPaths != nullptr && entity->m_pFieldPaths->Count() > 0)
@@ -167,8 +157,6 @@ void FlattenedSerializersSuite::ExerciseSerializer(TestContext& context, const C
 	{
 		first_path = packer->UnpackPath(first_packed);
 	}
-
-	// ---- names --------------------------------------------------------------
 
 	CUtlString leaf_name;
 	if (!have_first || packer == nullptr || first_path.GetDepth() <= 0)
@@ -234,8 +222,6 @@ void FlattenedSerializersSuite::ExerciseSerializer(TestContext& context, const C
 		});
 	}
 
-	// ---- field queries by name ----------------------------------------------
-
 	if (leaf_name.IsEmpty())
 	{
 		context.UnavailableCall("IFlattenedSerializers::IsFieldNetworked (known field)",
@@ -275,8 +261,6 @@ void FlattenedSerializersSuite::ExerciseSerializer(TestContext& context, const C
 			context.Suspect("a field nobody declared is reported as unflattened");
 		}
 	});
-
-	// ---- serializer properties ----------------------------------------------
 
 	CS2ST_CALL(context, "IFlattenedSerializers::HasPolymorphicFields", {
 		context.Detail("-> %s", serializers_->HasPolymorphicFields(desc) ? "true" : "false");
@@ -322,10 +306,6 @@ void FlattenedSerializersSuite::ExerciseSerializer(TestContext& context, const C
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Calls that work on the baseline entity
-// -----------------------------------------------------------------------------
-
 void FlattenedSerializersSuite::ExerciseEntityWork(TestContext& context, const CSerializedEntity* entity)
 {
 	const FlattenedSerializerDesc_t desc = entity->m_AssociatedSerializer;
@@ -354,8 +334,6 @@ void FlattenedSerializersSuite::ExerciseEntityWork(TestContext& context, const C
 			context.Suspect("a baseline with %d field(s) dumped no lines", entity->m_nFieldCount);
 		}
 	});
-
-	// ---- field path vectors ---------------------------------------------------
 
 	if (entities_ == nullptr)
 	{
@@ -474,13 +452,8 @@ void FlattenedSerializersSuite::ExerciseEntityWork(TestContext& context, const C
 #endif
 }
 
-// -----------------------------------------------------------------------------
-//  Calls that need a live entity
-//
-//  CEntityClass carries the serializer of its class, so a live entity gives the
-//  pair (serializer, object) every pObject call below asks for. All of them only
-//  read the entity; what they produce goes into buffers this suite owns.
-// -----------------------------------------------------------------------------
+// CEntityClass carries the serializer of its class, so a live entity gives the
+// (serializer, object) pair every pObject call asks for. All calls only read the entity.
 
 void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 {
@@ -537,8 +510,6 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 		return;
 	}
 
-	// ---- send proxy results ---------------------------------------------------
-
 	CSendProxyDataList proxy_list;
 	InitSendProxyList(proxy_list);
 	UtlVectorGuard<CUtlVector<SendProxyData_t>> proxy_guard(proxy_list.m_Data);
@@ -557,8 +528,6 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 		}
 	});
 
-	// ---- serialising the entity through two routes ----------------------------
-
 	CSerializedEntity* encoded = entities_->AllocateSerializedEntity(desc, false, 0);
 	if (encoded == nullptr)
 	{
@@ -576,16 +545,12 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 		});
 	}
 
-	// The paths of every field Encode produced. BuildDeltaProperties, CullFields
-	// and the address sweep below all work from them.
 	PathVecHolder encoded_paths_holder;
 	PathVec_t& encoded_paths = encoded_paths_holder.Get();
 	if (encoded != nullptr)
 	{
 		entities_->GetSerializedEntityFieldCount(encoded, &encoded_paths);
 	}
-
-	// ---- delta against the entity just encoded -------------------------------
 
 	if (encoded == nullptr)
 	{
@@ -595,9 +560,8 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 	else
 	{
 		CS2ST_CALL(context, "IFlattenedSerializers::BuildDeltaProperties (against the Encode result)", {
-			// The entity has not changed since Encode read it, so the delta against
-			// that result should be empty. pFrom and pFieldPaths are both real
-			// objects: the engine dereferences them, and null crashes it.
+			// The delta against the Encode result should be empty. pFrom and pFieldPaths
+			// must be real objects: the engine dereferences them.
 			PathVecHolder built_paths_holder;
 			PathVec_t& built_paths = built_paths_holder.Get();
 			bool nothing_changed = false;
@@ -619,8 +583,6 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 		});
 	}
 
-	// ---- culling the encoded fields for a recipient ---------------------------
-
 	if (encoded == nullptr)
 	{
 		context.UnavailableCall("IFlattenedSerializers::CullFields", "no encoded entity to take field paths from");
@@ -641,8 +603,6 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 		});
 	}
 
-	// ---- one path ---------------------------------------------------------------
-
 	if (proxy_list.m_Data.Count() <= 0 || proxy_list.m_Data.Count() > kMaxPaths)
 	{
 		context.UnavailableCall("IFlattenedSerializers::GatherSendProxyResultsForPath",
@@ -661,8 +621,6 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 		});
 	}
 
-	// ---- address to path ---------------------------------------------------------
-
 	const CFieldPathPacker* sweep_packer = entities_->GetFieldPathPacker();
 	if (encoded == nullptr || sweep_packer == nullptr)
 	{
@@ -672,12 +630,9 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 	else
 	{
 		CS2ST_CALL(context, "IFlattenedSerializers::FindFieldPathByAddress (sweep of the object)", {
-			// The SDK says the result is the path of the networked field at pField.
-			// Aim at every 8-byte step of the start of the object. Encode only packs
-			// what the send proxies gathered this time, so a networked field may
-			// legitimately be missing from it: an address that resolves outside the
-			// Encode paths is checked by name with IsFieldNetworked instead. Which
-			// addresses hit is the engine's answer and is only reported.
+			// Aim at every 8-byte step of the object start. Encode packs only what the send
+			// proxies gathered this time, so a networked field may be missing from it: an
+			// address resolving outside the Encode paths is checked with IsFieldNetworked.
 			int hits = 0;
 			int in_encoded = 0;
 			int outside_networked = 0;
@@ -715,8 +670,7 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 				const bool named = name != nullptr && name[0] != '\0';
 				const bool networked = named && serializers_->IsFieldNetworked(desc, name);
 				++(networked ? outside_networked : outside_other);
-				// Detail keeps only its last call, so the stray offsets are collected
-				// here and put on the final line.
+				// Detail keeps only its last call, so stray offsets are collected for the final line.
 				if (listed < kMaxListed)
 				{
 					++listed;
@@ -738,8 +692,6 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 			}
 		});
 	}
-
-	// ---- polymorphic metadata ------------------------------------------------------
 
 	CS2ST_CALL(context, "IFlattenedSerializers::GatherPolymorphicMetadata", {
 		PolymorphicMetadata_t metadata;
@@ -770,10 +722,6 @@ void FlattenedSerializersSuite::ExerciseLiveEntityWork(TestContext& context)
 		entities_->ReleaseSerializedEntity(encoded);
 	}
 }
-
-// -----------------------------------------------------------------------------
-//  What is not called, and why
-// -----------------------------------------------------------------------------
 
 void FlattenedSerializersSuite::NoteSkippedCalls(TestContext& context)
 {

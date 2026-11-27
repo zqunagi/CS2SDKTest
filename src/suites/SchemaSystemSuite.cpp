@@ -19,18 +19,8 @@ namespace cs2st
 namespace
 {
 
-/**
- * Class names to probe for.
- *
- * Deliberately several, and deliberately not required to all resolve: which
- * classes exist is a property of the game build, and encoding that here would
- * make the suite fail for the wrong reason after a content update. What *is*
- * asserted is that at least one resolves - a server type scope in which none of
- * these exist is not a type scope.
- *
- * Ordered widest-first: CBaseEntity has the most fields of the useful kinds,
- * which is what the CSchemaType probes need.
- */
+// At least one must resolve; which classes exist depends on the game build. Widest first:
+// CBaseEntity has the most fields, which the CSchemaType probes need.
 const char* const kProbeClassNames[] = {
 	"CBaseEntity",
 	"CBaseModelEntity",
@@ -39,7 +29,6 @@ const char* const kProbeClassNames[] = {
 	"CCSPlayerPawn",
 };
 
-/** Enum names to try before falling back to one harvested from a class field. */
 const char* const kProbeEnumNames[] = {
 	"MoveType_t",
 	"SolidType_t",
@@ -47,27 +36,14 @@ const char* const kProbeEnumNames[] = {
 	"gear_slot_t",
 };
 
-/** Metadata tags to ask FindClassesByMeta about. Misses are recorded, not failed. */
 const char* const kProbeMetaTags[] = {
 	"MNetworkEnable",
 	"MNetworkVarNames",
 };
 
-/**
- * One builtin type: the enum, the width it must report, and schema's name for it.
- *
- * The width column is the point. A builtin's size is fixed by the C++ type it
- * stands for, not by anything about the game, so every row here has exactly one
- * correct answer - which turns the whole table into a fourteen-way vtable and
- * layout check. Sizes of 0 mean "no meaningful width", and only those two rows
- * skip the size assertion.
- *
- * The name column started as a guess at schema's spelling and is still treated
- * as one - a miss on FindBuiltinTypeByName is recorded, never failed. Measured
- * on a live server, thirteen of the fourteen resolve: only "invalid" does not,
- * which is what one would expect of the placeholder at index 0. If a name that
- * used to resolve stops, schema renamed a builtin.
- */
+// One builtin: enum, width it must report (fixed by the C++ type; 0 means no meaningful
+// width and skips the size assertion), and schema's name. A name miss is recorded, never
+// failed; on a live server all but "invalid" resolved.
 struct BuiltinTypeExpectation
 {
 	SchemaBuiltinType_t type;
@@ -92,13 +68,8 @@ const BuiltinTypeExpectation kBuiltinTypes[] = {
 	{SCHEMA_BUILTIN_TYPE_BOOL,    1, "bool"},
 };
 
-/**
- * Upper bound on how many entries a schema container could plausibly hold.
- *
- * Not a game fact - it is the "is this even a count" line. CS2's server scope
- * holds a few thousand class bindings; a garbage read off a misplaced field
- * gives something on the order of 2^31.
- */
+// Plausibility bound for a container count: CS2's server scope holds a few thousand
+// class bindings, a garbage read gives about 2^31.
 constexpr int kMaxPlausibleCount = 1000000;
 
 /** Entries printed individually before a walk switches to counting only. */
@@ -151,19 +122,16 @@ const char* AtomicCategoryName(SchemaAtomicCategory_t category)
 	}
 }
 
-/** An alignment is a power of two, and nothing in this engine aligns past 64. */
 bool IsPlausibleAlignment(unsigned alignment)
 {
 	return alignment >= 1 && alignment <= 64 && (alignment & (alignment - 1)) == 0;
 }
 
-/** Renders a name that came out of engine memory without trusting it. */
 const char* SafeName(const char* name)
 {
 	return name != nullptr ? name : "(null)";
 }
 
-/** Running tally for the IsA<T>() / ReinterpretAs<T>() sweep. */
 struct DowncastTally
 {
 	int matched = 0;
@@ -171,20 +139,9 @@ struct DowncastTally
 	const char* matched_name = "(none)";
 };
 
-/**
- * One row of the downcast sweep: asks a live type whether it is T.
- *
- * A template function rather than a macro, and deliberately so. The obvious
- * shape here is a local macro over (T, category, atomic), but the eleven calls
- * live inside a CS2ST_CALL(...) invocation - and a #define inside a macro
- * argument list is undefined behaviour. Clang expands it at the wrong point and
- * the invocations parse as function calls taking a type name, which is not
- * something the diagnostic makes obvious.
- *
- * `expected` is computed from the object's own category fields rather than from
- * what the caller hopes the object is, so each row keeps exactly one correct
- * answer whichever instance was harvested.
- */
+// A template function, not a macro: the calls sit inside a CS2ST_CALL argument list,
+// where a #define is undefined behaviour. `expected` comes from the object's own
+// category fields, so each row has one correct answer whichever instance was harvested.
 template <typename T>
 void CheckDowncast(TestContext& context, CSchemaType* type, const char* type_name,
                    SchemaTypeCategory_t category, SchemaAtomicCategory_t atomic,
@@ -205,9 +162,8 @@ void CheckDowncast(TestContext& context, CSchemaType* type, const char* type_nam
 		++tally.disagreements;
 	}
 
-	// ReinterpretAs is defined in terms of IsA, so a disagreement means the two
-	// templates were instantiated against different category constants - which
-	// is what a reordered SchemaTypeCategory_t enum does.
+	// ReinterpretAs is defined via IsA; a disagreement means the templates were instantiated
+	// against different category constants (a reordered SchemaTypeCategory_t).
 	if ((as != nullptr) != is_a)
 	{
 		context.Fail("ReinterpretAs<%s>() gave %p but IsA said %s", type_name,
@@ -229,10 +185,6 @@ void CheckDowncast(TestContext& context, CSchemaType* type, const char* type_nam
 }
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool SchemaSystemSuite::Acquire(TestContext& context)
 {
@@ -281,10 +233,8 @@ void SchemaSystemSuite::ExerciseCalls(TestContext& context)
 	probe_atomic_type_ = nullptr;
 	probe_pointer_type_ = nullptr;
 
-	// Order matters: each phase harvests the live objects the next one needs.
-	// Scopes come from the system, classes from a scope, fields from a class,
-	// types from the fields, and the enum probes prefer a type harvested from a
-	// field over a guessed enum name.
+	// Order matters: each phase harvests what the next needs (scopes, classes, fields, types;
+	// enum probes prefer a type harvested from a field).
 	ExerciseAppSystem(context);
 	ExerciseSystemQueries(context);
 	InspectSchemaSystemLayout(context);
@@ -310,18 +260,13 @@ void SchemaSystemSuite::ExerciseCalls(TestContext& context)
 	NoteSideEffectingCalls(context);
 }
 
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::ExerciseAppSystem(TestContext& context)
 {
 	context.Note("[IAppSystem] base slots - if these are wrong, nothing below means anything");
 
 	CS2ST_CALL(context, "IAppSystem::GetTier", {
 		const AppSystemTier_t tier = schema_->GetTier();
-		// Compared as int: the enum's underlying type may be unsigned, which
-		// would make a "< 0" check on the enum itself vacuously false.
+		// Compared as int: the enum's underlying type may be unsigned.
 		const int tier_value = static_cast<int>(tier);
 		context.Detail("-> %s (%d)", TierName(tier), tier_value);
 		if (tier_value < 0 || tier_value > static_cast<int>(APP_SYSTEM_TIER_OTHER))
@@ -358,8 +303,7 @@ void SchemaSystemSuite::ExerciseAppSystem(TestContext& context)
 			return;
 		}
 
-		// Capped: walking a garbage pointer until it happens to hit a null is
-		// how a probe turns into a hang instead of a crash.
+		// Capped: walking a garbage pointer until a null would hang.
 		int count = 0;
 		while (count < 64 && deps[count].m_pModuleName != nullptr)
 		{
@@ -383,17 +327,11 @@ void SchemaSystemSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down schema interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  ISchemaSystem - the plain queries
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::ExerciseSystemQueries(TestContext& context)
 {
 	context.Note("[ISchemaSystem] system queries");
 
-	// First call past IAppSystem, and the one that decides whether the rest of
-	// this suite means anything. See the header on the destructor slot: if the
-	// SDK has the vtable shape wrong, this is where it shows.
+	// First call past IAppSystem: a wrong vtable shape (destructor slot) shows here.
 	CS2ST_CALL(context, "ISchemaSystem::GlobalTypeScope", {
 		global_scope_ = schema_->GlobalTypeScope();
 		context.Detail("-> %p", static_cast<void*>(global_scope_));
@@ -408,22 +346,19 @@ void SchemaSystemSuite::ExerciseSystemQueries(TestContext& context)
 		context.Detail("-> %s", ready ? "true" : "false");
 		if (!ready)
 		{
-			// The server is running and serving entities, so the schema system
-			// finished coming up long before this plugin was asked anything.
+			// The server is already serving entities, so the schema system is up.
 			context.Fail("the schema system reports not ready on a running server");
 		}
 	});
 
 	CS2ST_CALL(context, "ISchemaSystem::DefaultTypeScopeIsLocal", {
-		// No single correct answer - it is a configuration bit. Recorded so a
-		// future change to it is visible, and cross-checked against the field
-		// it must be reading in InspectSchemaSystemLayout.
+		// A configuration bit with no single correct answer; cross-checked against its field in
+		// InspectSchemaSystemLayout.
 		context.Detail("-> %s", schema_->DefaultTypeScopeIsLocal() ? "true" : "false");
 	});
 
-	// Console output only: nothing comes back, so the row records that the call
-	// returned. The options string is the SDK's untyped const char*, and an empty
-	// one is the least-surprising value to hand a parser that is not described.
+	// Console output only; the row records that the call returned. The options string is
+	// untyped, empty is the safest value.
 	CS2ST_CALL(context, "ISchemaSystem::PrintSchemaStats", {
 		schema_->PrintSchemaStats("");
 		context.Detail("-> returned (output goes to the server console)");
@@ -435,22 +370,12 @@ void SchemaSystemSuite::ExerciseSystemQueries(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  CSchemaSystem - the concrete class behind the interface
-//
-//  Done early on purpose. Two of its fields are the backing store for virtual
-//  getters already called above, which makes them the cheapest oracle available
-//  and a reason to trust - or not trust - everything read through this pointer
-//  later, including the m_TypeScopes enumeration the next phase depends on.
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::InspectSchemaSystemLayout(TestContext& context)
 {
 	context.Note("[CSchemaSystem] struct layout (SDK sizeof: %zu bytes)",
 		sizeof(CSchemaSystem));
 
-	// The SDK says the object behind ISchemaSystem is a CSchemaSystem. That is
-	// an assumption, and the two boolean cross-checks below are what test it.
+	// An assumption under test; the two boolean cross-checks below verify it.
 	schema_concrete_ = static_cast<CSchemaSystem*>(schema_);
 
 	CS2ST_CALL(context, "CSchemaSystem::m_bSchemaSystemIsReady vs SchemaSystemIsReady()", {
@@ -461,10 +386,8 @@ void SchemaSystemSuite::InspectSchemaSystemLayout(TestContext& context)
 			static_cast<std::size_t>(offsetof(CSchemaSystem, m_bSchemaSystemIsReady)),
 			from_field ? "true" : "false");
 
-		// A getter and the field it returns cannot disagree. If they do, either
-		// the field is not at the offset the SDK computed or the vtable slot is
-		// not that getter - and every other field read through this pointer is
-		// then worthless.
+		// A getter and its field cannot disagree; otherwise the offset or the slot is wrong and
+		// every other read through this pointer is worthless.
 		if (from_call != from_field)
 		{
 			context.Fail("the getter and the field it must be reading disagree");
@@ -492,9 +415,8 @@ void SchemaSystemSuite::InspectSchemaSystemLayout(TestContext& context)
 			schema_concrete_->m_nIgnoredBytes,
 			schema_concrete_->m_nNumConnections);
 
-		// Counters, so negative is a type-level impossibility rather than a
-		// game-knowledge claim. These sit after the two CUtlStringMaps, which
-		// makes a sane value here evidence for the middle of the struct.
+		// Counters: negative is a type-level impossibility. They sit after the two CUtlStringMaps,
+		// so a sane value is evidence for the middle of the struct.
 		if (schema_concrete_->m_nRegistrations < 0
 			|| schema_concrete_->m_nIgnored < 0
 			|| schema_concrete_->m_nRedundant < 0)
@@ -515,8 +437,6 @@ void SchemaSystemSuite::InspectSchemaSystemLayout(TestContext& context)
 		const int modules = schema_concrete_->m_LoadedModules.Count();
 		const int manifests = schema_concrete_->m_ResourceManifestDescs.Count();
 		const int mismatches = schema_concrete_->m_DetectedSchemaMismatches.Count();
-		// m_CompleteModuleRegistrationCallbacks lived here until the 2026-10
-		// SDK removed it; old logs have a callbacks=%d this row no longer prints.
 		context.Detail("modules=%d manifests=%d mismatches=%d",
 			modules, manifests, mismatches);
 
@@ -527,42 +447,27 @@ void SchemaSystemSuite::InspectSchemaSystemLayout(TestContext& context)
 			context.Fail("one of these is not a count");
 		}
 
-		// Deliberately no "modules must be non-empty" assertion. Measured on a
-		// live server: all four of these read 0 while m_nRegistrations was
-		// 4109 and m_TypeScopes held 17 scopes - so registration plainly
-		// happened and these containers simply do not retain anything once it
-		// is done. An earlier version failed here, which was this project's own
-		// rule being broken: assert what the *type* implies (a count cannot be
-		// negative), never what the semantics ought to be.
-		//
-		// The layout is not in doubt either, and the reason is worth keeping:
-		// m_TypeScopes sits *after* m_LoadedModules and read back exactly 17,
-		// matching GetNumStrings(). Misalignment does not repair itself, so a
-		// correct field downstream proves the empty one above it is really
-		// empty rather than misplaced.
+		// No non-empty assertion: on a live server these four read 0 while m_nRegistrations was
+		// 4109 and m_TypeScopes held 17, so they retain nothing after registration. m_TypeScopes
+		// sits after m_LoadedModules and read back 17 (= GetNumStrings()), so the layout is right.
 
 		if (mismatches > 0)
 		{
-			// Not our failure - it is the engine reporting that two of its own
-			// modules disagree about a binding. Worth surfacing rather than
-			// leaving in a counter nobody reads.
+			// Reported by the engine itself: two of its modules disagree about a binding.
 			context.Suspect("the engine itself detected %d schema binding mismatch(es)",
 				mismatches);
 		}
 	});
 
-	// ISchemaSystem, the base, declares no data members - nothing to lay out.
-	// Its vtable is covered as calls.
+	// ISchemaSystem declares no data members; its vtable is covered as calls.
 	context.Note("  ISchemaSystem declares no data members; nothing to inspect "
 	             "above CSchemaSystem");
 
 	StructInspector inspect(context, "CSchemaSystem",
 		schema_concrete_, sizeof(CSchemaSystem));
 
-	// Only the fields whose type carries a judgement. The ConCommand accessors
-	// and the mutex in between are large objects with no single-field check to
-	// make; they are covered indirectly, in that the counters after them have
-	// to land in the right place for their values to be sane.
+	// Only fields that carry a judgement; the ConCommand accessors and the mutex between are
+	// covered indirectly by the counters after them landing sanely.
 	inspect.Raw    ("m_ResourceManifestDescs",
 	                                 offsetof(CSchemaSystem, m_ResourceManifestDescs), 16);
 	inspect.Int32  ("m_nNumConnections",
@@ -585,17 +490,6 @@ void SchemaSystemSuite::InspectSchemaSystemLayout(TestContext& context)
 	                                 offsetof(CSchemaSystem, m_nIgnoredBytes));
 	inspect.Summarize();
 }
-
-// -----------------------------------------------------------------------------
-//  m_TypeScopes - the definitive answer to "what is a scope called"
-//
-//  Which spelling Valve keys type scopes by is undocumented, and a plugin that
-//  guesses wrong silently gets no properties at all. Rather than guess, the map
-//  is enumerated: every registered scope name is printed, and each one is fed
-//  back through FindTypeScopeForModule so the two agree. That list is exactly
-//  the kind of content that changes when the game changes while the interface
-//  version does not move.
-// -----------------------------------------------------------------------------
 
 void SchemaSystemSuite::EnumerateTypeScopes(TestContext& context)
 {
@@ -630,8 +524,7 @@ void SchemaSystemSuite::EnumerateTypeScopes(TestContext& context)
 
 	const int walked = (scope_count < kMaxEntriesScanned) ? scope_count : kMaxEntriesScanned;
 
-	// Each scope individually, so a fault names the index rather than losing
-	// the whole enumeration.
+	// One scope per guarded call so a fault names the index.
 	for (int i = 0; i < walked; ++i)
 	{
 		char target[80];
@@ -653,10 +546,8 @@ void SchemaSystemSuite::EnumerateTypeScopes(TestContext& context)
 				return;
 			}
 
-			// The oracle. The name came out of the map's own symbol table, so
-			// feeding it back through the interface must return the identical
-			// pointer. This is also how the "which spelling" question gets a
-			// real answer instead of a guess.
+			// Oracle: the name came from the map's symbol table, so feeding it back must return the
+			// identical pointer.
 			CSchemaSystemTypeScope* found = schema_->FindTypeScopeForModule(name);
 			if (found != scope)
 			{
@@ -664,8 +555,7 @@ void SchemaSystemSuite::EnumerateTypeScopes(TestContext& context)
 					name, static_cast<void*>(found), static_cast<void*>(scope));
 			}
 
-			// Remember the server scope by its own registered name, so every
-			// later lookup uses the spelling the engine actually stored.
+			// Keep the server scope under its registered name for later lookups.
 			if (server_scope_ == nullptr && std::strstr(name, "server") != nullptr)
 			{
 				server_scope_ = scope;
@@ -694,10 +584,6 @@ void SchemaSystemSuite::EnumerateTypeScopes(TestContext& context)
 	probe_scope_name_ = (server_scope_ != nullptr) ? "server module" : "global";
 }
 
-// -----------------------------------------------------------------------------
-//  The three scope-resolution entry points, cross-checked against each other
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::ExerciseScopeResolution(TestContext& context)
 {
 	context.Note("[ISchemaSystem] scope resolution");
@@ -712,11 +598,8 @@ void SchemaSystemSuite::ExerciseScopeResolution(TestContext& context)
 	}
 
 	CS2ST_CALL(context, "ISchemaSystem::FindOrCreateTypeScopeForModule", {
-		// Safe *because* the name is one the enumeration just proved exists:
-		// with a hit there is nothing to create, so this reduces to a find and
-		// must return the same object. Called with any other name it would add
-		// a scope to a running server, which is why it is skipped above when
-		// the enumeration produced nothing.
+		// Safe only because the name is known to exist (a hit creates nothing); any other name
+		// would add a scope to a running server.
 		CSchemaSystemTypeScope* scope =
 			schema_->FindOrCreateTypeScopeForModule(resolved_scope_key_);
 		context.Detail("-> %p for \"%.60s\" (find gave %p)",
@@ -729,9 +612,7 @@ void SchemaSystemSuite::ExerciseScopeResolution(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISchemaSystem::FindTypeScopeForModule (binding-name out param)", {
-		// The second parameter is an out pointer for the binding name schema
-		// actually used. Seeded with a sentinel so "the engine did not write
-		// it" is distinguishable from "it wrote a null".
+		// Out pointer for the binding name, seeded with a sentinel to tell "not written" from null.
 		const char* binding_name = reinterpret_cast<const char*>(-1);
 		CSchemaSystemTypeScope* scope =
 			schema_->FindTypeScopeForModule(resolved_scope_key_, &binding_name);
@@ -746,21 +627,10 @@ void SchemaSystemSuite::ExerciseScopeResolution(TestContext& context)
 		}
 	});
 
-	// All three SchemaTypeScope_t values, against the same module name.
-	//
-	// An earlier version asserted that SCHEMA_GLOBAL_TYPE_SCOPE routes to the
-	// global scope and that SCHEMA_DEFAULT_TYPE_SCOPE follows the
-	// DefaultTypeScopeIsLocal bit. Measured on a live server, neither holds:
-	// with a module name supplied, all three values returned that module's
-	// scope, including GLOBAL while DefaultTypeScopeIsLocal was false.
-	//
-	// So the enum does not select which of the two scopes comes back - at least
-	// not when a module name is given - and the SDK documents nothing about
-	// what it does select. Guessing at it and calling a mismatch a FAIL was
-	// inventing a contract; what the calls are worth is the record of what each
-	// value actually returns, which is now on file. The assertions kept are the
-	// ones that need no guess: a non-null answer, and an answer that is a scope
-	// this suite has otherwise seen.
+	// All three SchemaTypeScope_t values against the same module name. Measured live: with a
+	// module name all three returned that module's scope (GLOBAL included, while
+	// DefaultTypeScopeIsLocal was false) and the SDK documents no selection rule, so only
+	// non-null and a scope seen elsewhere in this suite are asserted.
 	struct BindingScopeCase
 	{
 		SchemaTypeScope_t value;
@@ -777,8 +647,7 @@ void SchemaSystemSuite::ExerciseScopeResolution(TestContext& context)
 		const std::string target =
 			std::string("ISchemaSystem::GetTypeScopeForBinding(") + binding_case.label + ")";
 		CS2ST_CALL(context, target, {
-			// Safe for the same reason as FindOrCreateTypeScopeForModule: the
-			// name is one the enumeration proved exists, so nothing is created.
+			// Safe for the same reason (nothing is created).
 			CSchemaSystemTypeScope* scope = schema_->GetTypeScopeForBinding(
 				binding_case.value, resolved_scope_key_);
 
@@ -797,19 +666,12 @@ void SchemaSystemSuite::ExerciseScopeResolution(TestContext& context)
 			}
 			else if (scope != server_scope_ && scope != global_scope_)
 			{
-				// Type-level, not semantic: whatever the enum means, the answer
-				// has to be a scope object, and the only two this suite can
-				// identify are the module's and the global one. A third address
-				// is either another module's scope or not a scope at all.
+				// Type-level: the answer must be a scope; only the module's and the global one are identifiable.
 				context.Fail("neither the module scope nor the global scope");
 			}
 		});
 	}
 }
-
-// -----------------------------------------------------------------------------
-//  CSchemaSystemTypeScope - the virtual side
-// -----------------------------------------------------------------------------
 
 void SchemaSystemSuite::ExerciseScopeQueries(TestContext& context)
 {
@@ -838,9 +700,7 @@ void SchemaSystemSuite::ExerciseScopeQueries(TestContext& context)
 		context.Detail("-> %s (asked for the %s scope)",
 			is_global ? "true" : "false", probe_scope_name_);
 
-		// We know which scope we asked for, so the object's own answer has to
-		// match. Getting this backwards means the pointer is not the scope we
-		// think it is, or the slot is not IsGlobalScope.
+		// The scope asked for is known, so the object's own answer must match.
 		if (is_global != should_be_global)
 		{
 			context.Fail("the %s scope reports IsGlobalScope() == %s",
@@ -848,8 +708,7 @@ void SchemaSystemSuite::ExerciseScopeQueries(TestContext& context)
 		}
 	});
 
-	// Both scopes, not just the probe one: the global scope is the one every
-	// promoted type ends up in, and it answers a different set of lookups.
+	// Both scopes: the global one answers a different set of lookups.
 	if (global_scope_ != nullptr && global_scope_ != probe_scope_)
 	{
 		CS2ST_CALL(context, "CSchemaSystemTypeScope::GetScopeName (global scope)", {
@@ -872,18 +731,15 @@ void SchemaSystemSuite::ExerciseScopeQueries(TestContext& context)
 	}
 
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::m_pGlobalTypeScope vs GlobalTypeScope()", {
-		// A module scope carries a pointer back to the global one. That field
-		// sits early in the struct, and its correct value is known from the
-		// interface - so this pins the head of a 20 KB declaration without
-		// needing to trust anything else in it.
+		// A module scope points back at the global one; the field sits early in the struct, so
+		// this pins the head of a 20 KB declaration.
 		CSchemaSystemTypeScope* from_field = probe_scope_->m_pGlobalTypeScope;
 		context.Detail("field@0x%zx %p vs GlobalTypeScope() %p",
 			static_cast<std::size_t>(offsetof(CSchemaSystemTypeScope, m_pGlobalTypeScope)),
 			static_cast<void*>(from_field), static_cast<void*>(global_scope_));
 		if (from_field != global_scope_)
 		{
-			// The global scope's own back-pointer may legitimately be null or
-			// self; only a module scope owes a real answer here.
+			// The global scope's own back-pointer may be null or self.
 			if (probe_scope_ == global_scope_)
 			{
 				context.Suspect("the global scope's own back-pointer is %p",
@@ -897,15 +753,8 @@ void SchemaSystemSuite::ExerciseScopeQueries(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Builtin types - fourteen rows with exactly one correct answer each
-//
-//  Four independent routes to the same object, and the fourth is the strongest
-//  check in this project: an address computed from the SDK's declared layout
-//  with offsetof, compared against what a virtual call returns. Agreement
-//  confirms the vtable slot and the struct layout simultaneously, from two
-//  descriptions that share no code.
-// -----------------------------------------------------------------------------
+// Builtins: an address computed from the SDK layout with offsetof against a virtual call's
+// return value confirms vtable slot and struct layout from two descriptions sharing no code.
 
 void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 {
@@ -920,13 +769,8 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 		return;
 	}
 
-	// Checked on the global scope, not the probe scope.
-	//
-	// Measured on a live server: a module scope reports false here, and the
-	// reason turns out to be that it has no builtin array of its own - see the
-	// address arithmetic in the per-builtin check below. Only the scope that
-	// actually owns the array owes a true, so asserting it on a module scope
-	// (as an earlier version did) fails for a reason that says nothing.
+	// Checked on the global scope: a module scope reports false because it has no builtin
+	// array of its own.
 	if (global_scope_ != nullptr)
 	{
 		CS2ST_CALL(context, "CSchemaSystemTypeScope::m_bBuiltinTypesInitialized (global)", {
@@ -943,8 +787,7 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 	if (probe_scope_ != global_scope_)
 	{
 		CS2ST_CALL(context, "CSchemaSystemTypeScope::m_bBuiltinTypesInitialized (module)", {
-			// Recorded, never judged: false is the observed and expected value
-			// for a scope that defers to the global array.
+			// Recorded: false is expected for a scope that defers to the global array.
 			const bool initialised = probe_scope_->m_bBuiltinTypesInitialized;
 			context.Detail("-> %s%s", initialised ? "true" : "false",
 				initialised ? " (this module scope has its own array)"
@@ -959,9 +802,7 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 			static_cast<int>(expectation.type), expectation.schema_name);
 
 		CS2ST_CALL(context, target, {
-			// Type_Builtin indexes the scope's pre-initialised array rather
-			// than interning anything, which is why it is safe to call where
-			// the rest of the Type_ family is not.
+			// Type_Builtin indexes the pre-initialised array and interns nothing, so it is safe to call.
 			SchemaMetaInfoHandle_t<CSchemaType_Builtin> by_enum =
 				probe_scope_->Type_Builtin(expectation.type);
 			CSchemaType_Builtin* from_scope = by_enum.Get();
@@ -974,24 +815,10 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 				probe_scope_->FindBuiltinTypeByName(expectation.schema_name);
 			CSchemaType_Builtin* from_name = by_name.Get();
 
-			// The array element address, computed from the SDK's declaration -
-			// based on the GLOBAL scope, which is where the array really lives.
-			//
-			// This is the measurement that made the whole check work. Asking a
-			// module scope for a builtin returns a pointer into the *global*
-			// scope's array, so an earlier version - which computed the address
-			// from the probe scope - reported all fourteen as moved. The live
-			// numbers said otherwise:
-			//
-			//   Type_Builtin(0) on libserver.so  -> 0x7fc0c0db8c98
-			//   GlobalTypeScope()                -> 0x7fc0c0db8b80
-			//   difference                        = 0x118 = offsetof(m_BuiltinTypes)
-			//   stride between consecutive        = 0x28  = sizeof(CSchemaType_Builtin)
-			//
-			// Both match the SDK exactly, so the declaration is right and only
-			// the base object was wrong. Which also explains a module scope
-			// reporting m_bBuiltinTypesInitialized == false: it has no array of
-			// its own to initialise.
+			// Element address from the SDK declaration, based on the GLOBAL scope where the array lives
+			// (a module scope returns a pointer into it). Live: Type_Builtin(0) on libserver.so
+			// 0x7fc0c0db8c98 minus GlobalTypeScope() 0x7fc0c0db8b80 = 0x118 = offsetof(m_BuiltinTypes);
+			// stride 0x28 = sizeof(CSchemaType_Builtin).
 			const CSchemaSystemTypeScope* owner =
 				(global_scope_ != nullptr) ? global_scope_ : probe_scope_;
 			const CSchemaType_Builtin* from_layout =
@@ -1011,10 +838,8 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 				context.Fail("Type_Builtin returned null for a pre-installed builtin");
 				return;
 			}
-			// The oracle: a virtual call's return value against an address
-			// computed purely from the SDK's declared layout. Two descriptions
-			// that share no code, so agreement confirms the vtable slot, the
-			// array offset and sizeof(CSchemaType_Builtin) all at once.
+			// Oracle: the virtual call's result against the address from the SDK layout; agreement
+			// confirms slot, array offset and sizeof(CSchemaType_Builtin).
 			if (from_scope != from_layout)
 			{
 				context.Fail("Type_Builtin gave %p, the SDK's layout puts "
@@ -1025,15 +850,13 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 					static_cast<std::size_t>(offsetof(CSchemaSystemTypeScope, m_BuiltinTypes)),
 					sizeof(CSchemaType_Builtin));
 			}
-			// Now that the owner is known to be the global scope, these two
-			// must agree exactly rather than merely plausibly.
+			// The owner is the global scope, so these must agree exactly.
 			if (from_system != from_scope)
 			{
 				context.Fail("GetSchemaBuiltinType gave %p but the scope gave %p",
 					static_cast<void*>(from_system), static_cast<void*>(from_scope));
 			}
-			// The name column is our guess at schema's spelling, so a miss says
-			// nothing about the layout and is recorded rather than failed.
+			// The name column is a guess at schema's spelling; a miss says nothing about the layout.
 			if (from_name == nullptr)
 			{
 				context.Detail("scope=%p system=%p byName=(none, \"%s\" is our guess) layout=%p",
@@ -1046,8 +869,6 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 					expectation.schema_name);
 			}
 
-			// Now the object's own fields, with the enum we asked for and the
-			// width that enum implies as the two known-correct answers.
 			if (from_scope->m_eBuiltinType != expectation.type)
 			{
 				context.Fail("asked for builtin %d, the object says %d",
@@ -1070,8 +891,7 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 		});
 	}
 
-	// One builtin also serves as a CSchemaType instance for the virtual sweep,
-	// and it is the best possible one: everything about it is known in advance.
+	// One builtin doubles as a CSchemaType instance for the virtual sweep; everything about it is known.
 	CS2ST_CALL(context, "builtin int32 (kept for the CSchemaType sweep)", {
 		SchemaMetaInfoHandle_t<CSchemaType_Builtin> handle =
 			probe_scope_->Type_Builtin(SCHEMA_BUILTIN_TYPE_INT32);
@@ -1079,10 +899,6 @@ void SchemaSystemSuite::ExerciseBuiltinTypes(TestContext& context)
 		context.Detail("-> %p", static_cast<void*>(probe_builtin_type_));
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Class lookups
-// -----------------------------------------------------------------------------
 
 void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 {
@@ -1094,8 +910,7 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 		return;
 	}
 
-	// Every candidate is tried and every result logged, so the log says which
-	// of these the running build actually has rather than only the first hit.
+	// Every candidate is logged, so the log shows which ones the build has.
 	int resolved = 0;
 	for (const char* class_name : kProbeClassNames)
 	{
@@ -1128,14 +943,11 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 			sizeof(kProbeClassNames) / sizeof(kProbeClassNames[0]));
 		if (resolved == 0)
 		{
-			// Which classes exist is a game fact and not asserted, but a scope
-			// holding none of the base entity types is not a working scope.
+			// Which classes exist is not asserted, but a scope with none of the base entity types is not working.
 			context.Fail("no probe class resolved; property access is dead");
 		}
 	});
 
-	// FindClassByScopedName reaches classes without knowing which scope they
-	// live in, which is the API most plugins actually use.
 	CS2ST_CALL(context, "ISchemaSystem::FindClassByScopedName", {
 		SchemaMetaInfoHandle_t<CSchemaClassInfo> handle =
 			schema_->FindClassByScopedName("CBaseEntity");
@@ -1153,9 +965,7 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 		return;
 	}
 
-	// FindRawClassBinding is the same lookup without the handle wrapper, so the
-	// two must return the same object. Cheap, and it catches a slot swap that
-	// neither call alone would.
+	// The same lookup without the handle wrapper must return the same object; catches a slot swap.
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::FindRawClassBinding(name)", {
 		CSchemaClassInfo* raw = probe_scope_->FindRawClassBinding(probe_class_name_);
 		context.Detail("-> %p for \"%s\" (FindDeclaredClass gave %p)",
@@ -1166,9 +976,7 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 		}
 	});
 
-	// FindType_DeclaredClass is the pure-find half of the Type_ family, and the
-	// class binding already carries the answer in m_pTypeOf - so this is
-	// a lookup with a built-in oracle.
+	// The pure-find half of the Type_ family; the binding's m_pTypeOf is the oracle.
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::FindType_DeclaredClass(name)", {
 		CSchemaType_DeclaredClass* type =
 			probe_scope_->FindType_DeclaredClass(probe_class_name_);
@@ -1183,7 +991,6 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 		{
 			context.Fail("the interned type is not the one the binding points at");
 		}
-		// And the type points back at the class it describes.
 		if (type->m_pClassInfo != probe_class_)
 		{
 			context.Fail("the type's m_pClassInfo is %p, not this binding",
@@ -1212,8 +1019,7 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ISchemaSystem::ScopedNameForClass", {
-		// Heap allocation disabled: a fault mid-call skips every destructor
-		// between there and the guard, and a stack-only buffer cannot leak.
+		// Heap allocation disabled: a fault mid-call skips destructors, a stack-only buffer cannot leak.
 		CBufferStringN<256> scoped(false);
 		schema_->ScopedNameForClass(probe_class_, scoped);
 		context.Detail("-> \"%.200s\" (%d/%d bytes)",
@@ -1224,7 +1030,6 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 		}
 		else if (std::strstr(scoped.Get(), probe_class_name_) == nullptr)
 		{
-			// Whatever the separator, the class name has to be in there.
 			context.Fail("the scoped name does not contain \"%s\"", probe_class_name_);
 		}
 		else if (scoped.Length() > scoped.AllocatedNum())
@@ -1233,9 +1038,7 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 		}
 	});
 
-	// Round trip: the scoped name the system just produced has to resolve back
-	// to the same binding through the scoped-name lookup. Two functions, one
-	// string, one object - and neither derived from the other.
+	// Round trip: the scoped name must resolve back to the same binding.
 	CS2ST_CALL(context, "ISchemaSystem::ScopedNameForClass -> FindClassByScopedName", {
 		CBufferStringN<256> scoped(false);
 		schema_->ScopedNameForClass(probe_class_, scoped);
@@ -1255,14 +1058,6 @@ void SchemaSystemSuite::ExerciseClassLookups(TestContext& context)
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Enum lookups - the same set of calls as for classes
-//
-//  Previously written off as "twins of the class calls", which was wrong: they
-//  are separate vtable slots with separate implementations, and a slot shift
-//  can hit one family and not the other.
-// -----------------------------------------------------------------------------
 
 void SchemaSystemSuite::ExerciseEnumLookups(TestContext& context)
 {
@@ -1298,9 +1093,7 @@ void SchemaSystemSuite::ExerciseEnumLookups(TestContext& context)
 		});
 	}
 
-	// The fallback path: an enum harvested from a live class field. Better than
-	// a guessed name, because it comes from data the game actually registered -
-	// and it cross-validates CSchemaType_DeclaredEnum on the way.
+	// Fallback: an enum harvested from a live class field; also cross-validates CSchemaType_DeclaredEnum.
 	if (probe_enum_ == nullptr && probe_enum_type_ != nullptr)
 	{
 		CS2ST_CALL(context, "enum binding from a live class field", {
@@ -1411,15 +1204,6 @@ void SchemaSystemSuite::ExerciseEnumLookups(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Atomic type lookups
-//
-//  Previously skipped on the grounds that an atomic ID is unobtainable. It is
-//  not: a class field whose type is atomic carries m_nAtomicID, so the ID comes
-//  out of live data - and feeding it back gives another lookup with its own
-//  oracle.
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::ExerciseAtomicLookups(TestContext& context)
 {
 	context.Note("[CSchemaSystemTypeScope] atomic type lookups");
@@ -1457,10 +1241,8 @@ void SchemaSystemSuite::ExerciseAtomicLookups(TestContext& context)
 		}
 	});
 
-	// Only the plain form is fed back. The _T / _TT / _CollectionOfT / _I
-	// variants key on a template type as well, and passing the wrong pair would
-	// miss and tell us nothing - the plain lookup is the one whose key is fully
-	// known from the object in hand.
+	// Only the plain form is fed back; the _T / _TT / _CollectionOfT / _I variants also key on a
+	// template type whose pair is not known here.
 	if (atomic->m_eAtomicCategory == SCHEMA_ATOMIC_PLAIN)
 	{
 		CS2ST_CALL(context, "CSchemaSystemTypeScope::FindType_Atomic(id)", {
@@ -1471,8 +1253,7 @@ void SchemaSystemSuite::ExerciseAtomicLookups(TestContext& context)
 				static_cast<void*>(atomic));
 			if (handle.Get() != atomic)
 			{
-				// A module-local atomic found through a different scope can
-				// legitimately be a different object, hence Suspect not Fail.
+				// A module-local atomic found through another scope may be a different object: Suspect.
 				context.Suspect("the interned atomic for this ID is a different object");
 			}
 		});
@@ -1494,7 +1275,6 @@ void SchemaSystemSuite::ExerciseAtomicLookups(TestContext& context)
 				info->m_nAtomicID, info->m_nStaticMetadataCount,
 				static_cast<const void*>(info->m_pStaticMetadata));
 
-			// The type and the info behind it have to agree about the ID.
 			if (info->m_nAtomicID != atomic->m_nAtomicID)
 			{
 				context.Fail("the type says ID %d, its info says %d",
@@ -1528,17 +1308,9 @@ void SchemaSystemSuite::ExerciseAtomicLookups(TestContext& context)
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  Intern lookups with keys the scope already holds
-//
-//  The Type_* family creates on a miss, which is why the whole family used to
-//  be skipped. Called with the key of an entry already sitting in the scope's
-//  own map, it is a hit instead: nothing is created, and the answer has to be
-//  the very object the map holds. The keys are read straight out of the
-//  interned maps, which also supplies the (atomic ID, template type, fixed
-//  buffer count, manipulator) tuples the FindType_Atomic_* family needs and no
-//  class field could.
-// -----------------------------------------------------------------------------
+// Type_* creates on a miss; called with a key already in the scope's own maps it is a hit
+// and must return the map's object. Keys, including the atomic tuples, are read from the
+// interned maps.
 
 namespace
 {
@@ -1549,7 +1321,6 @@ bool HasFirstEntry(const Map& map)
 	return map.Count() > 0 && map.IsValidIndex(0);
 }
 
-/** The shared verdict for an intern call made with an existing key. */
 void ReportInternHit(TestContext& context, const void* got, const void* entry)
 {
 	context.Detail("-> %p (the map holds %p)", got, entry);
@@ -1699,9 +1470,8 @@ void SchemaSystemSuite::ExerciseInternLookups(TestContext& context)
 				entry->m_pfnManipulator).Get(), entry);
 	});
 
-	// The collection helpers forward to m_pfnManipulator. Only the read-only
-	// ones run, against a zeroed CUtlVector-shaped buffer (size 0, no memory),
-	// so no owning entity is touched and nothing is networked.
+	// The collection helpers forward to m_pfnManipulator; only read-only ones run, against a
+	// zeroed CUtlVector-shaped buffer (size 0), so no entity is touched.
 	CS2ST_CALL(context, "CSchemaType_Atomic_CollectionOfT::GetCount (empty buffer)", {
 		auto& map = probe_scope_->m_AtomicsCollectionOfT.m_Map;
 		if (!HasFirstEntry(map))
@@ -1881,14 +1651,9 @@ void SchemaSystemSuite::ExerciseInternLookups(TestContext& context)
 			probe_scope_->Type_Bitfield(entry->m_nBitfieldCount).Get(), entry);
 	});
 
-	// ---- the Resolve*Threadsafe family ---------------------------------------
-	//
-	// They keep the address of the out pointer on a miss so a later registration
-	// can fill it in. Static storage makes that harmless: the address stays
-	// valid for the life of the process, so a deferred write lands in memory
-	// nobody else reads. Measured: even with a name that is registered, all
-	// three leave the pointer untouched, so the call only records it. A write
-	// is judged if one ever happens; an untouched sentinel is just reported.
+	// Resolve*Threadsafe keep the out pointer's address on a miss for a later fill-in; static
+	// storage keeps that harmless. Measured: even for a registered name all three leave it
+	// untouched; a write would be judged.
 	static const CSchemaClassInfo* resolved_class = nullptr;
 	static const CSchemaEnumInfo* resolved_enum = nullptr;
 	static const SchemaAtomicTypeInfo_t* resolved_atomic = nullptr;
@@ -1904,8 +1669,6 @@ void SchemaSystemSuite::ExerciseInternLookups(TestContext& context)
 				static_cast<void*>(probe_class_));
 			if (static_cast<const void*>(resolved_class) == unwritten)
 			{
-				// Seen live: even for a registered name the out pointer is left
-				// untouched, so the call only records it for a later fill-in.
 				context.Detail("(left untouched: the fill-in is deferred, not immediate)");
 			}
 			else if (resolved_class != probe_class_)
@@ -1972,16 +1735,9 @@ void SchemaSystemSuite::ExerciseInternLookups(TestContext& context)
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  The class graph - read-only enumerations that were wrongly skipped
-//
-//  Both of these fill a CUtlVector we own. That is safe across the module
-//  boundary for a non-obvious reason worth writing down: CUtlVector allocates
-//  through g_pMemAlloc, which resolves to the one shared tier0 allocator in
-//  both the plugin and the engine, so the engine growing a vector this suite
-//  later destroys is not a cross-allocator free. It has nothing to do with
-//  memoverride.cpp, which only routes global new/delete.
-// -----------------------------------------------------------------------------
+// CUtlVector allocates through g_pMemAlloc, the one shared tier0 allocator in plugin and
+// engine, so the engine growing a vector we destroy is not a cross-allocator free
+// (unrelated to memoverride.cpp).
 
 void SchemaSystemSuite::ExerciseClassGraph(TestContext& context)
 {
@@ -1995,9 +1751,8 @@ void SchemaSystemSuite::ExerciseClassGraph(TestContext& context)
 	}
 
 	CS2ST_CALL(context, "ISchemaSystem::FindDescendentsOfClass", {
-		// The second parameter is SchemaSubclassTraversalDepth_t (an unnamed int
-		// before the 2026-10 SDK); the trailing bool is still unnamed, passed false.
-		// The other three depths are compared in the next row.
+		// The second parameter is SchemaSubclassTraversalDepth_t; the trailing bool is unnamed,
+		// passed false. The other depths are compared in the next row.
 		CUtlVector<const CSchemaClassInfo*> descendents;
 		UtlVectorGuard<decltype(descendents)> descendents_guard(descendents);
 		schema_->FindDescendentsOfClass(probe_class_,
@@ -2080,8 +1835,7 @@ void SchemaSystemSuite::ExerciseClassGraph(TestContext& context)
 				return;
 			}
 
-			// The tag strings are our guess at what the game annotates with, so
-			// an empty result is recorded, not failed.
+			// The tag strings are a guess; an empty result is recorded, not failed.
 			const int shown = (count < kMaxEntriesPrinted) ? count : kMaxEntriesPrinted;
 			for (int i = 0; i < shown; ++i)
 			{
@@ -2097,18 +1851,9 @@ void SchemaSystemSuite::ExerciseClassGraph(TestContext& context)
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  CSchemaType's virtual table
-//
-//  Fifteen virtuals that were not touched at all before, on objects this suite
-//  already has in hand. Several have a single correct answer derived from the
-//  object's own fields, which makes them oracle checks rather than liveness
-//  checks: a type must recognise its own name, its own category, and itself.
-//
-//  Same destructor caveat as ISchemaSystem: the SDK declares
-//  `virtual ~CSchemaType() = 0` last, and IsValid() is slot 0. If Valve's class
-//  declares the destructor first, this is where the process ends.
-// -----------------------------------------------------------------------------
+// Same destructor caveat as ISchemaSystem: the SDK declares `virtual ~CSchemaType() = 0`
+// last and IsValid() is slot 0; if Valve declares the destructor first, this is where
+// the process ends.
 
 void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
                                         CSchemaType* type)
@@ -2145,8 +1890,6 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 		}
 	});
 
-	// Slot 0. If the vtable is shifted by a destructor, this call is the one
-	// that does not come back.
 	CS2ST_CALL(context, prefix + "IsValid", {
 		const bool valid = type->IsValid();
 		context.Detail("-> %s", valid ? "true" : "false");
@@ -2173,12 +1916,8 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 	});
 
 	CS2ST_CALL(context, prefix + "GetSizeAndAlignment", {
-		// Seeded with values the engine would have to overwrite, so "did not
-		// write" is distinguishable from "wrote a zero".
-		//
-		// uint8, not std::uint8_t: GetSizeAndAlignment takes a uint8& and a
-		// reference parameter needs the exact type. Everything else in this
-		// file uses the <cstdint> names; these two out-params cannot.
+		// Seeded so "not written" is distinguishable from zero. uint8, not std::uint8_t:
+		// GetSizeAndAlignment takes a uint8& and needs the exact type.
 		int size = -31337;
 		uint8 alignment = 0xAB;
 		const bool ok = type->GetSizeAndAlignment(size, alignment);
@@ -2187,8 +1926,7 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 
 		if (!ok)
 		{
-			// Legitimate for some categories - a bitfield or an unresolved
-			// type has no standalone size - so this is recorded, not failed.
+			// Legitimate for some categories (bitfield, unresolved type): recorded.
 			context.Detail("-> false (this category has no standalone size)");
 			return;
 		}
@@ -2206,20 +1944,11 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 		}
 	});
 
-	// The type's own name, handed back to the name matcher.
-	//
-	// This was written as "exactly one correct answer" and that was wrong:
-	// m_sTypeName is a *rendered* name, not a lookup key. The simple categories
-	// carry the key verbatim ("int32", "CBaseEntity") and do match; the
-	// composed ones do not - a pointer renders as "CBodyComponent*" and an
-	// atomic as "CUtlVector< thinkfunc_t >", while IsTypeByName is keyed on the
-	// name underneath. Measured: both composed categories answer false to their
-	// own rendered name, which the first version reported as a FAIL.
-	//
-	// The composed categories now get a second probe with the name the rule
-	// predicts, which turns a bogus FAIL into a row saying what the matcher is
-	// actually keyed on. A category whose rendered name *is* its key still
-	// fails if it does not recognise it - that part was a real check.
+	// m_sTypeName is a rendered name, not a lookup key. Simple categories carry the key
+	// verbatim and match; composed ones do not (a pointer renders "CBodyComponent*", an
+	// atomic "CUtlVector< thinkfunc_t >", while IsTypeByName is keyed on the underlying
+	// name; both answered false to their rendered name). Composed categories get a second
+	// probe with the name the rule predicts.
 	CS2ST_CALL(context, prefix + "IsTypeByName(its own name)", {
 		const char* own_name = type->m_sTypeName.Get();
 		if (own_name == nullptr)
@@ -2230,21 +1959,16 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 
 		const bool matches = type->IsTypeByName(own_name);
 
-		// The name the composed renderings are built from. Stays null for
-		// every other category, which is what selects the strict check below.
+		// The name the composed renderings are built from; null for other categories, which
+		// selects the strict check.
 		const char* inner_name = nullptr;
 		const char* inner_what = nullptr;
 
-		// Cast on m_eTypeCategory alone rather than through ReinterpretAs<T>().
-		// ReinterpretAs goes via SchemaTypeMap<T>::Match, which compares
-		// m_eAtomicCategory as well - and CSchemaType_Atomic is registered as
-		// SCHEMA_ATOMIC_PLAIN, so asking it about a CUtlVector (which is
-		// SCHEMA_ATOMIC_COLLECTION_OF_T) returns null and this probe would fall
-		// straight back into the strict branch it exists to avoid. The type
-		// category on its own does fix the class family: every SCHEMA_TYPE_ATOMIC
-		// object is one of the five CSchemaType_Atomic* classes, all of which
-		// derive from CSchemaType_Atomic by single inheritance, and
-		// SCHEMA_TYPE_POINTER is CSchemaType_Ptr and nothing else.
+		// Cast on m_eTypeCategory alone, not ReinterpretAs<T>(): that also compares
+		// m_eAtomicCategory, and CSchemaType_Atomic is registered as SCHEMA_ATOMIC_PLAIN, so a
+		// CUtlVector (COLLECTION_OF_T) would give null. Every SCHEMA_TYPE_ATOMIC object is one of
+		// the five CSchemaType_Atomic* classes (single inheritance from CSchemaType_Atomic), and
+		// SCHEMA_TYPE_POINTER is CSchemaType_Ptr only.
 		if (type->m_eTypeCategory == SCHEMA_TYPE_POINTER)
 		{
 			const CSchemaType_Ptr* pointer = static_cast<const CSchemaType_Ptr*>(type);
@@ -2281,16 +2005,9 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 
 		if (!matches && !inner_matches)
 		{
-			// Neither the rendered name nor the one the rendering is built
-			// from. Suspect rather than Fail: which key IsTypeByName uses is
-			// nowhere in the SDK, so a third answer is a gap in what we know
-			// before it is a broken matcher. It still gets a coloured row,
-			// because the negative probe below is then the only thing left
-			// saying the matcher works at all.
-			//
-			// A pointer type is the settled case: it is a wrapper over its
-			// pointee and does not carry a name key of its own, so answering
-			// false to both names is how it behaves. Printed, not flagged.
+			// Neither name matched: Suspect, since the key IsTypeByName uses is not in the SDK; the
+			// negative probe below still shows the matcher works. A pointer wraps its pointee and
+			// carries no name key, so false is its settled behaviour (printed, not flagged).
 			if (type->m_eTypeCategory == SCHEMA_TYPE_POINTER)
 			{
 				context.Detail("a pointer type does not match by name; the negative "
@@ -2305,8 +2022,7 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 	});
 
 	CS2ST_CALL(context, prefix + "IsTypeByName(a name it cannot have)", {
-		// The negative case. A matcher that says yes to everything is as broken
-		// as one that says no to everything, and only this catches the former.
+		// Negative case: catches a matcher that says yes to everything.
 		const bool matches = type->IsTypeByName("Cs2SdkTestNoSuchTypeName999");
 		context.Detail("-> %s", matches ? "true" : "false");
 		if (matches)
@@ -2316,8 +2032,7 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 	});
 
 	CS2ST_CALL(context, prefix + "IsA(itself)", {
-		// The SDK's comment says IsA returns true if the argument is this
-		// object, so passing itself has one correct answer.
+		// The SDK says IsA is true for the object itself.
 		const bool self = type->IsA(type);
 		context.Detail("-> %s", self ? "true" : "false");
 		if (!self)
@@ -2336,17 +2051,13 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 	});
 
 	CS2ST_CALL(context, prefix + "CanReinterpretAs(itself)", {
-		// Recorded rather than judged: "reinterpret" has looser semantics than
-		// identity and the SDK does not say whether the reflexive case is
-		// guaranteed. Writing down the answer now is what makes a change to it
-		// visible later.
+		// Recorded: the SDK does not say whether the reflexive case is guaranteed.
 		context.Detail("-> %s", type->CanReinterpretAs(type) ? "true" : "false");
 	});
 
 	CS2ST_CALL(context, prefix + "IsBuiltinType", {
-		// For a builtin the object's own m_eBuiltinType is the right answer to
-		// pass; for anything else the correct answer is false for every input,
-		// and INT32 is as good a probe as any.
+		// A builtin's own m_eBuiltinType is the right answer; for any other category every input
+		// is false, INT32 included.
 		if (type->m_eTypeCategory == SCHEMA_TYPE_BUILTIN)
 		{
 			CSchemaType_Builtin* builtin = static_cast<CSchemaType_Builtin*>(type);
@@ -2448,8 +2159,7 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 		}
 		else
 		{
-			// A negative ID is not a valid atomic ID for anything, so false is
-			// the only correct answer regardless of category.
+			// A negative ID is invalid for any category, so false.
 			const bool matches = type->IsAtomicType(-1);
 			context.Detail("(-1) -> %s", matches ? "true" : "false");
 			if (matches)
@@ -2465,9 +2175,7 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 		context.Detail("-> %p%s", static_cast<void*>(value),
 			value != nullptr ? "" : " (none, as a scalar type has)");
 
-		// A pointer type wraps something by definition; nothing else owes an
-		// inner type. That makes the pointer case an assertion and the rest a
-		// recording.
+		// Only a pointer owes an inner type: asserted for it, recorded for the rest.
 		if (value == nullptr && type->m_eTypeCategory == SCHEMA_TYPE_POINTER)
 		{
 			context.Fail("a pointer type has nothing inside it");
@@ -2490,9 +2198,7 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 	});
 
 	CS2ST_CALL(context, prefix + "InternalMatchInnerAs(its own categories)", {
-		// Internal, and the SDK gives no contract for the reflexive case, so
-		// this is recorded rather than judged - the value of the row is that a
-		// change to the answer becomes visible.
+		// No SDK contract for the reflexive case: recorded.
 		CSchemaType* matched = type->InternalMatchInnerAs(
 			type->m_eTypeCategory, type->m_eAtomicCategory);
 		context.Detail("-> %p%s", static_cast<void*>(matched),
@@ -2500,9 +2206,7 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 	});
 
 	CS2ST_CALL(context, prefix + "DependsOnlyOnUnresolvedOrGlobalTypes", {
-		// A predicate about where a type's dependencies live. No single correct
-		// answer, so recorded; asked against the scope the type says it belongs
-		// to rather than a scope of our choosing.
+		// No single correct answer: recorded, asked against the scope the type says it belongs to.
 		context.Detail("-> %s",
 			type->DependsOnlyOnUnresolvedOrGlobalTypes(type->m_pTypeScope)
 				? "true" : "false");
@@ -2515,22 +2219,9 @@ void SchemaSystemSuite::ProbeSchemaType(TestContext& context, const char* label,
 	ProbeSchemaTypeDowncasts(context, label, type);
 }
 
-// -----------------------------------------------------------------------------
-//  IsA<T>() / ReinterpretAs<T>()
-//
-//  The eleven concrete schema types, each asked of one instance. Two things are
-//  checked per row, and both have exactly one correct answer:
-//
-//    - IsA<T>() must be true for precisely the T matching the object's own
-//      (m_eTypeCategory, m_eAtomicCategory) pair, and false for the other ten.
-//      A downcast helper that says yes to everything is as broken as one that
-//      says no to everything, and only testing all eleven catches the former.
-//
-//    - ReinterpretAs<T>() must return this object when IsA<T>() is true and
-//      null when it is false. It is defined in terms of IsA, so a disagreement
-//      means the templates were instantiated against different category
-//      constants - which is what a reordered SchemaTypeCategory_t enum does.
-// -----------------------------------------------------------------------------
+// Per row: IsA<T>() is true only for the T matching the object's (m_eTypeCategory,
+// m_eAtomicCategory) pair; ReinterpretAs<T>() returns the object when IsA is true and null
+// otherwise.
 
 void SchemaSystemSuite::ProbeSchemaTypeDowncasts(TestContext& context, const char* label,
                                                  CSchemaType* type)
@@ -2546,10 +2237,8 @@ void SchemaSystemSuite::ProbeSchemaTypeDowncasts(TestContext& context, const cha
 	CS2ST_CALL(context, target, {
 		DowncastTally tally;
 
-		// One row per SCHEMATYPE_ENTRY registration in schematypes.h. The
-		// category pair passed alongside each type is the one that macro
-		// registered for it, so these eleven lines mirror that table exactly -
-		// and a row that stops agreeing is a row where the table moved.
+		// One row per SCHEMATYPE_ENTRY registration in schematypes.h, with the category pair that
+		// macro registered.
 		CheckDowncast<CSchemaType_Builtin>(context, type, "CSchemaType_Builtin",
 			SCHEMA_TYPE_BUILTIN, SCHEMA_ATOMIC_INVALID, tally);
 		CheckDowncast<CSchemaType_Ptr>(context, type, "CSchemaType_Ptr",
@@ -2579,10 +2268,8 @@ void SchemaSystemSuite::ProbeSchemaTypeDowncasts(TestContext& context, const cha
 			AtomicCategoryName(type->m_eAtomicCategory),
 			tally.matched_name, tally.matched, tally.disagreements);
 
-		// The SCHEMATYPE_ENTRY table maps each category pair to exactly one
-		// concrete type, so a well-formed type matches precisely one row.
-		// Zero means the object's category pair is not in the table at all -
-		// which is what a newly added category looks like.
+		// The table maps each category pair to one concrete type, so a well-formed type matches one
+		// row; zero means the pair is not in the table (a newly added category).
 		if (tally.matched == 0)
 		{
 			context.Suspect("no concrete type claims the %s/%s pair; Valve may "
@@ -2601,8 +2288,7 @@ void SchemaSystemSuite::ExerciseSchemaTypeVirtuals(TestContext& context)
 {
 	context.Note("[CSchemaType] virtual table, one instance per category");
 
-	// A builtin first: everything about it is known in advance, which makes it
-	// the cleanest instance to judge the vtable against.
+	// A builtin first: everything about it is known.
 	ProbeSchemaType(context, "builtin", probe_builtin_type_);
 	ProbeSchemaType(context, "class", probe_class_type_);
 	ProbeSchemaType(context, "enum", probe_enum_type_);
@@ -2618,15 +2304,8 @@ void SchemaSystemSuite::ExerciseSchemaTypeVirtuals(TestContext& context)
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  CSchemaSystemTypeScope - the struct
-//
-//  Worth the most of any layout check in the project. A concrete class with
-//  roughly twenty thousand bytes of members, and the two fields plugins care
-//  about most - m_ClassBindings and m_EnumBindings - sit at the very end,
-//  downstream of every other field. Reading a sane count out of them means the
-//  entire declaration in front of them is right.
-// -----------------------------------------------------------------------------
+// The biggest layout check: ~20 KB of members with m_ClassBindings and m_EnumBindings at the
+// very end; a sane count there means the whole declaration before them is right.
 
 void SchemaSystemSuite::InspectTypeScopeLayout(TestContext& context)
 {
@@ -2639,8 +2318,7 @@ void SchemaSystemSuite::InspectTypeScopeLayout(TestContext& context)
 		return;
 	}
 
-	// The same string reachable two ways: through a virtual call, and as a char
-	// array at an offset the SDK computed. Neither is derived from the other.
+	// The same string via a virtual call and via a char array at an SDK-computed offset.
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::m_szScopeName vs GetScopeName()", {
 		const char* from_call = probe_scope_->GetScopeName();
 		const char* from_field = reinterpret_cast<const char*>(
@@ -2663,32 +2341,25 @@ void SchemaSystemSuite::InspectTypeScopeLayout(TestContext& context)
 		}
 	});
 
-	// ISchemaSystemTypeScope, the base, declares no data members.
 	context.Note("  ISchemaSystemTypeScope declares no data members; nothing to "
 	             "inspect above CSchemaSystemTypeScope");
 
 	StructInspector inspect(context, "CSchemaSystemTypeScope",
 		probe_scope_, sizeof(CSchemaSystemTypeScope));
 
-	// m_szScopeName is a char[256], not a pointer, so String() does not apply -
-	// it has its own oracle above. Only its first bytes are echoed here so the
-	// log reads down the struct in declaration order.
+	// m_szScopeName is a char[256] covered by the oracle above; only its first bytes are echoed.
 	inspect.Raw    ("m_szScopeName[0..15]", offsetof(CSchemaSystemTypeScope, m_szScopeName), 16);
 	inspect.Pointer("m_pGlobalTypeScope",   offsetof(CSchemaSystemTypeScope, m_pGlobalTypeScope));
 	inspect.Bool   ("m_bBuiltinTypesInitialized",
 	                                        offsetof(CSchemaSystemTypeScope, m_bBuiltinTypesInitialized));
 
-	// One entry out of the builtin array rather than all fourteen: it is an
-	// array of a polymorphic type, so its first eight bytes are a vtable
-	// pointer, and a single Pointer() check gives the same evidence the whole
-	// array would at a fourteenth of the log. The elements themselves are
-	// verified far more strongly in ExerciseBuiltinTypes.
+	// One builtin array element suffices: it is polymorphic, so its first 8 bytes are a vtable
+	// pointer. The elements are verified in ExerciseBuiltinTypes.
 	inspect.Pointer("m_BuiltinTypes[0].vptr",
 	                                        offsetof(CSchemaSystemTypeScope, m_BuiltinTypes));
 
-	// The eleven interned-type maps. Each is a CSchemaPtrMap, so only its
-	// leading bytes are dumped here; their counts - which is what actually
-	// validates the middle of the struct - are read in InspectInternedTypeMaps.
+	// The eleven interned-type maps (CSchemaPtrMap): leading bytes only; counts are read in
+	// InspectInternedTypeMaps.
 	inspect.Raw    ("m_Pointers",           offsetof(CSchemaSystemTypeScope, m_Pointers), 16);
 	inspect.Raw    ("m_Atomics",            offsetof(CSchemaSystemTypeScope, m_Atomics), 16);
 	inspect.Raw    ("m_AtomicsT",           offsetof(CSchemaSystemTypeScope, m_AtomicsT), 16);
@@ -2707,10 +2378,8 @@ void SchemaSystemSuite::InspectTypeScopeLayout(TestContext& context)
 	inspect.Summarize();
 
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::m_ClassBindings.Count", {
-		// CUtlTSHash::Count() is inline and reads a field near the end of a
-		// ~20 KB struct. A number in the thousands here is the single best
-		// piece of evidence that this declaration is correct end to end;
-		// 2^31 means it is not.
+		// CUtlTSHash::Count() is inline and reads a field near the end of the ~20 KB struct;
+		// thousands here is strong evidence the declaration is right, 2^31 means it is not.
 		const int count = probe_scope_->m_ClassBindings.Count();
 		context.Detail("-> %d class binding(s)", count);
 		if (count <= 0)
@@ -2732,10 +2401,7 @@ void SchemaSystemSuite::InspectTypeScopeLayout(TestContext& context)
 		}
 	});
 
-	// A count on its own could be a coincidence. Asking the hash to hand back
-	// actual handles and resolving each to a named binding is what turns it
-	// into a fact - and it is the enumeration a plugin author would most want
-	// after an update, because the contents move when the game moves.
+	// A count could be coincidence; resolving handles to named bindings makes it a fact.
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::m_ClassBindings.GetElements", {
 		const int total = probe_scope_->m_ClassBindings.Count();
 		if (total <= 0 || total > kMaxPlausibleCount)
@@ -2773,15 +2439,8 @@ void SchemaSystemSuite::InspectTypeScopeLayout(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  The interned-type maps
-//
-//  The previous version of this suite checked the head and the tail of
-//  CSchemaSystemTypeScope and left the eleven kilobytes in between unvalidated
-//  - which is exactly the region where an inserted field hides. Each map's
-//  Count() is a field read at a distinct offset through that middle, so a run
-//  of plausible counts pins the whole span rather than just its ends.
-// -----------------------------------------------------------------------------
+// Each map's Count() is read at a distinct offset through the ~11 KB middle of
+// CSchemaSystemTypeScope, so plausible counts pin the whole span, not just head and tail.
 
 void SchemaSystemSuite::InspectInternedTypeMaps(TestContext& context)
 {
@@ -2794,8 +2453,7 @@ void SchemaSystemSuite::InspectInternedTypeMaps(TestContext& context)
 		return;
 	}
 
-	// Written as one guarded call per map so a fault names the map it happened
-	// in - which, given they are laid out in order, names the offset too.
+	// One guarded call per map so a fault names the map, and thus the offset.
 #define CS2ST_MAP_COUNT(member)                                                       \
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::" #member ".m_Map.Count", {           \
 		const int count = probe_scope_->member.m_Map.Count();                          \
@@ -2821,12 +2479,8 @@ void SchemaSystemSuite::InspectInternedTypeMaps(TestContext& context)
 
 #undef CS2ST_MAP_COUNT
 
-	// m_DeclaredClasses is keyed by class ID and holds the interned
-	// declared-class types. Walking it does two things at once: it proves the
-	// map is a real ordered map rather than a plausible-looking count, and it
-	// is the only route this plugin has to a class ID - which is the key the
-	// FindRawClassBinding(uint) overload needs and could not otherwise be
-	// tested at all.
+	// m_DeclaredClasses is keyed by class ID; walking it proves it is a real ordered map and
+	// yields class IDs for the FindRawClassBinding(uint) overload.
 	CS2ST_CALL(context, "CSchemaSystemTypeScope::m_DeclaredClasses (walk)", {
 		const int count = probe_scope_->m_DeclaredClasses.m_Map.Count();
 		if (count <= 0 || count > kMaxPlausibleCount)
@@ -2851,9 +2505,7 @@ void SchemaSystemSuite::InspectInternedTypeMaps(TestContext& context)
 			context.Note("    id=%u type=%p %.60s", class_id, static_cast<void*>(type),
 				info != nullptr ? SafeName(info->m_pName) : "(no class info)");
 
-			// The key is a class ID, so the by-ID binding lookup must resolve
-			// it to the same class the interned type points at. That closes the
-			// last untested lookup on the scope interface.
+			// The key is a class ID: the by-ID lookup must resolve to the class the interned type points at.
 			if (info != nullptr)
 			{
 				CSchemaClassInfo* by_id = probe_scope_->FindRawClassBinding(class_id);
@@ -2914,10 +2566,6 @@ void SchemaSystemSuite::InspectInternedTypeMaps(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  SchemaClassInfoData_t
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::InspectClassInfoLayout(TestContext& context)
 {
 	context.Note("[SchemaClassInfoData_t] struct layout");
@@ -2930,8 +2578,7 @@ void SchemaSystemSuite::InspectClassInfoLayout(TestContext& context)
 
 	context.Note("  instance: %s at %p", probe_class_name_, static_cast<void*>(probe_class_));
 
-	// Oracle checks first: fields whose correct value is known from outside the
-	// struct, because we know what was asked for and where.
+	// Oracle checks first: values known from outside the struct.
 	CS2ST_CALL(context, "SchemaClassInfoData_t::m_pName vs the name looked up", {
 		const char* name = probe_class_->m_pName;
 		context.Detail("-> \"%.100s\" (asked for \"%s\")", SafeName(name), probe_class_name_);
@@ -2951,10 +2598,8 @@ void SchemaSystemSuite::InspectClassInfoLayout(TestContext& context)
 			static_cast<void*>(probe_scope_), probe_scope_name_);
 		if (probe_class_->m_pOuterTypeScope != probe_scope_)
 		{
-			// Not necessarily wrong: a class promoted to the global scope is
-			// findable through a module scope while belonging to the global
-			// one. Reported as SUSPECT so a real mismatch is still visible
-			// without crying wolf about promotion.
+			// Not necessarily wrong: a class promoted to the global scope is findable through a module
+			// scope. SUSPECT so a real mismatch stays visible.
 			context.Suspect("the binding points at a different scope than the one "
 			                "it was found in; global promotion does this legitimately");
 		}
@@ -2988,8 +2633,6 @@ void SchemaSystemSuite::InspectClassInfoLayout(TestContext& context)
 		}
 		if (!IsPlausibleAlignment(alignment))
 		{
-			// An alignment is a power of two by definition, which makes this a
-			// type-level check rather than a game-knowledge one.
 			context.Fail("%u is not a power-of-two alignment", alignment);
 		}
 		// A class cannot be smaller than its own alignment demands.
@@ -3007,8 +2650,7 @@ void SchemaSystemSuite::InspectClassInfoLayout(TestContext& context)
 				static_cast<unsigned>(probe_class_->m_nMultipleInheritanceDepth),
 				static_cast<unsigned>(probe_class_->m_nSingleInheritanceDepth));
 		}
-		// A count and the array it counts have to agree about emptiness. This
-		// is the check that catches a field inserted between them.
+		// A count and its array must agree about emptiness; catches a field inserted between them.
 		if ((probe_class_->m_nNumFields > 0) != (probe_class_->m_pFields != nullptr))
 		{
 			context.Fail("m_nNumFields is %u but m_pFields is %p",
@@ -3031,13 +2673,10 @@ void SchemaSystemSuite::InspectClassInfoLayout(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "SchemaClassInfoData_t::m_nClassFlags1 (declared bits only)", {
-		// std::uint32_t rather than the SDK's uint32: this is our own local, so
-		// it should not depend on which SDK header happened to be included.
-		// SDK integer typedefs are used below only where an API signature
-		// demands the exact type (GetSizeAndAlignment's uint8& out parameter).
+		// std::uint32_t, not the SDK's uint32: SDK typedefs only where a signature demands the
+		// exact type (GetSizeAndAlignment's uint8&).
 		const std::uint32_t flags = probe_class_->m_nClassFlags1;
-		// Every bit SchemaClassFlags1_t declares, so anything left over is a
-		// bit Valve added - which is a finding, not a failure.
+		// Every bit SchemaClassFlags1_t declares; leftover bits are Valve additions, a finding not a failure.
 		const std::uint32_t known =
 			SCHEMA_CF1_HAS_VIRTUAL_MEMBERS | SCHEMA_CF1_IS_ABSTRACT
 			| SCHEMA_CF1_HAS_TRIVIAL_CONSTRUCTOR | SCHEMA_CF1_HAS_TRIVIAL_DESTRUCTOR
@@ -3105,14 +2744,7 @@ void SchemaSystemSuite::InspectClassInfoLayout(TestContext& context)
 		"through; the struct is declared but unreachable from here");
 }
 
-// -----------------------------------------------------------------------------
-//  SchemaClassFieldData_t
-//
-//  The structure a plugin actually reads: a field's name and the byte offset
-//  its value lives at. Getting m_nSingleInheritanceOffset wrong does not crash
-//  anything - it silently reads the neighbouring property instead, which is the
-//  worst failure mode in this whole document.
-// -----------------------------------------------------------------------------
+// A wrong m_nSingleInheritanceOffset does not crash: it silently reads the neighbouring property.
 
 void SchemaSystemSuite::InspectClassFields(TestContext& context)
 {
@@ -3125,9 +2757,7 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 		return;
 	}
 
-	// Everything below indexes m_pFields with m_nNumFields, both read out of a
-	// struct whose layout is what is under test. They are captured and vetted
-	// once here rather than re-read inside each guarded call.
+	// m_pFields and m_nNumFields come from the struct under test; vetted once here.
 	CS2ST_CALL(context, "SchemaClassInfoData_t::m_pFields (bounds)", {
 		probe_fields_ = probe_class_->m_pFields;
 		probe_field_count_ = static_cast<int>(probe_class_->m_nNumFields);
@@ -3153,8 +2783,7 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 		return;
 	}
 
-	// Each field individually, so a fault names the index it happened at rather
-	// than losing the whole walk.
+	// One field per guarded call so a fault names the index.
 	const int shown = (probe_field_count_ < kMaxEntriesPrinted)
 		? probe_field_count_ : kMaxEntriesPrinted;
 	for (int i = 0; i < shown; ++i)
@@ -3182,9 +2811,6 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 			{
 				context.Fail("a schema field always has a type");
 			}
-			// m_nNumMetadata is uint16 since the s2sdk rework, so the
-			// negative-count Fail from its int days dropped off: the type now
-			// guarantees what the check used to.
 			if ((field.m_nNumMetadata > 0) != (field.m_pMetadata != nullptr))
 			{
 				context.Fail("metadata count %u but array %p",
@@ -3192,10 +2818,7 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 					static_cast<void*>(field.m_pMetadata));
 			}
 
-			// The offset has to land inside the class it belongs to. This is
-			// the check that matters most in the suite: an offset outside the
-			// class is one a plugin would read straight through into whatever
-			// follows the object.
+			// The offset must land inside the class; one outside would read into whatever follows the object.
 			if (field.m_nSingleInheritanceOffset < 0
 				|| field.m_nSingleInheritanceOffset >= probe_class_->m_nSizeOf)
 			{
@@ -3203,15 +2826,10 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 					field.m_nSingleInheritanceOffset, probe_class_->m_nSizeOf);
 			}
 
-			// And the field plus its own width has to fit. This is a strictly
-			// stronger statement than "the offset is inside the class", and it
-			// is only askable because GetSizeAndAlignment gives the width -
-			// which is the same oracle the CSchemaType sweep uses, applied here
-			// to catch a size that disagrees with a layout.
+			// Field plus its width must fit; stronger than "inside the class", width from GetSizeAndAlignment.
 			if (type != nullptr)
 			{
-				// uint8 for the same reason as in ProbeSchemaType: the out
-				// parameter is a uint8& and a reference needs the exact type.
+				// uint8 because the out parameter is a uint8&.
 				int type_size = 0;
 				uint8 type_alignment = 0;
 				if (type->GetSizeAndAlignment(type_size, type_alignment)
@@ -3231,9 +2849,8 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 		context.Note("  ... %d more field(s) not printed", probe_field_count_ - shown);
 	}
 
-	// The rest are not printed but their offsets are still checked - the value
-	// of this scan is in the outlier, and one bad offset out of two hundred is
-	// exactly what an inserted field looks like.
+	// The rest are not printed but their offsets are checked; one bad offset in two hundred is
+	// what an inserted field looks like.
 	CS2ST_CALL(context, "SchemaClassFieldData_t (all offsets in range)", {
 		const int class_size = probe_class_->m_nSizeOf;
 		int out_of_range = 0;
@@ -3277,10 +2894,8 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 		}
 	});
 
-	// Harvest one live CSchemaType per category for the virtual sweep. Done as
-	// its own pass rather than inside the printing loop so the sweep gets the
-	// widest possible selection rather than only what the first few fields
-	// happened to use.
+	// Harvest one live CSchemaType per category for the virtual sweep, in its own pass to get
+	// the widest selection.
 	CS2ST_CALL(context, "SchemaClassFieldData_t (harvest one type per category)", {
 		for (int i = 0; i < probe_field_count_; ++i)
 		{
@@ -3296,9 +2911,7 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 			switch (type->m_eTypeCategory)
 			{
 				case SCHEMA_TYPE_BUILTIN:
-					// Only if ExerciseBuiltinTypes did not already supply one;
-					// its instance is preferable because everything about it is
-					// known in advance.
+					// Only if ExerciseBuiltinTypes did not supply one; that instance is fully known.
 					if (probe_builtin_type_ == nullptr) { probe_builtin_type_ = type; }
 					break;
 				case SCHEMA_TYPE_DECLARED_CLASS:
@@ -3339,14 +2952,6 @@ void SchemaSystemSuite::InspectClassFields(TestContext& context)
 	inspect.Summarize();
 	inspect.HexDump();
 }
-
-// -----------------------------------------------------------------------------
-//  SchemaBaseClassInfoData_t
-//
-//  Two fields, one of which has a known-correct value: under single inheritance
-//  the first base class sits at offset 0. Cheap, and it is the only check in
-//  this suite that touches the inheritance side of a binding at all.
-// -----------------------------------------------------------------------------
 
 void SchemaSystemSuite::InspectBaseClasses(TestContext& context)
 {
@@ -3443,15 +3048,6 @@ void SchemaSystemSuite::InspectBaseClasses(TestContext& context)
 	inspect.Summarize();
 }
 
-// -----------------------------------------------------------------------------
-//  SchemaMetadataEntryData_t
-//
-//  The MNetwork* annotations plugins read to decide what is networked. Two
-//  fields, and the names are the interesting part: they are game content, so
-//  the list changes when the game changes while nothing about the interface
-//  moves.
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::InspectClassMetadata(TestContext& context)
 {
 	context.Note("[SchemaMetadataEntryData_t] static metadata on %s",
@@ -3513,10 +3109,8 @@ void SchemaSystemSuite::InspectClassMetadata(TestContext& context)
 			metadata_count - kMaxEntriesPrinted == 1 ? "y" : "ies");
 	}
 
-	// The same structure hangs off individual fields, and that is where the
-	// MNetwork tags a plugin actually cares about live. Walked separately
-	// because its being non-empty is what proves the field-level pointer is
-	// real rather than just plausible.
+	// The same structure hangs off fields, where the MNetwork tags live; non-empty proves the
+	// field-level pointer is real.
 	if (probe_fields_ != nullptr)
 	{
 		CS2ST_CALL(context, "SchemaMetadataEntryData_t (field-level, first found)", {
@@ -3556,10 +3150,6 @@ void SchemaSystemSuite::InspectClassMetadata(TestContext& context)
 	inspect.Summarize();
 }
 
-// -----------------------------------------------------------------------------
-//  SchemaEnumInfoData_t
-// -----------------------------------------------------------------------------
-
 void SchemaSystemSuite::InspectEnumInfoLayout(TestContext& context)
 {
 	context.Note("[SchemaEnumInfoData_t] struct layout");
@@ -3587,8 +3177,7 @@ void SchemaSystemSuite::InspectEnumInfoLayout(TestContext& context)
 		{
 			context.Fail("a registered enum always carries its name");
 		}
-		// An enum's underlying type is one of the four integer widths; nothing
-		// else is representable. That is the C++ type talking, not the game.
+		// An enum's underlying type is one of the four integer widths.
 		if (size != 1 && size != 2 && size != 4 && size != 8)
 		{
 			context.Fail("%u is not an integer width", size);
@@ -3620,10 +3209,9 @@ void SchemaSystemSuite::InspectEnumInfoLayout(TestContext& context)
 				static_cast<void*>(probe_enum_->m_pMetadata));
 		}
 
-		// SCHEMA_EF1_INFO_IS_INITIALIZED must be set on a binding we just looked up (the engine initialised it)
-		// successfully, and the two scope bits are mutually exclusive.
-		// m_nEnumFlags1 is uint16 since the s2sdk rework (the enumerators still name
-		// bits 0-5), so the reads and the mask below are 16-bit now.
+		// SCHEMA_EF1_INFO_IS_INITIALIZED must be set on a binding just looked up, and the two scope
+		// bits are mutually exclusive. m_nEnumFlags1 is uint16 (the enumerators name bits 0-5), so
+		// reads and mask are 16-bit.
 		const std::uint16_t flags = probe_enum_->m_nEnumFlags1;
 		if ((flags & SCHEMA_EF1_INFO_IS_INITIALIZED) == 0)
 		{
@@ -3634,9 +3222,7 @@ void SchemaSystemSuite::InspectEnumInfoLayout(TestContext& context)
 		{
 			context.Fail("the enum claims both global and module-local type scope");
 		}
-		// Cast is explicit because | promotes the enumerators to int; the named
-		// bits stop at bit 5, but relying on an implicit narrowing here would be
-		// one more thing for a future -Wconversion build to trip over.
+		// Explicit cast: | promotes the enumerators to int.
 		const std::uint16_t known_flags = static_cast<std::uint16_t>(
 			SCHEMA_EF1_INFO_IS_INITIALIZED
 			| SCHEMA_EF1_MODULE_LOCAL_TYPE_SCOPE
@@ -3644,8 +3230,7 @@ void SchemaSystemSuite::InspectEnumInfoLayout(TestContext& context)
 			| SCHEMA_EF1_UNSIGNED_STORAGE_TYPE
 			| SCHEMA_EF1_IS_FLAGS_ENUM
 			| SCHEMA_EF1_IS_SCOPED_ENUM);
-		// Masked back down to 16 bits: ~ promotes to int, so without the cast
-		// the complement would carry 16 set bits that are not part of the field.
+		// Masked to 16 bits: ~ promotes to int.
 		const std::uint16_t unknown_flags =
 			static_cast<std::uint16_t>(flags & static_cast<std::uint16_t>(~known_flags));
 		if (unknown_flags != 0)
@@ -3683,16 +3268,8 @@ void SchemaSystemSuite::InspectEnumInfoLayout(TestContext& context)
 	inspect.HexDump();
 }
 
-// -----------------------------------------------------------------------------
-//  SchemaEnumeratorInfoData_t
-//
-//  The enumerator list, and with it the best-shaped oracle in the suite:
-//  m_nMinValue and m_nMaxValue are cached summaries of the
-//  array that follows them, so every entry must fall inside that range and the
-//  extremes must actually be attained. Two independent descriptions of the same
-//  data, one of which is derivable from the other - which is what makes a
-//  disagreement proof rather than suspicion.
-// -----------------------------------------------------------------------------
+// m_nMinValue and m_nMaxValue summarize the array that follows, so every entry must fall
+// inside that range and the extremes must be attained.
 
 void SchemaSystemSuite::InspectEnumerators(TestContext& context)
 {
@@ -3748,8 +3325,6 @@ void SchemaSystemSuite::InspectEnumerators(TestContext& context)
 			{
 				context.Fail("an enumerator always has a name");
 			}
-			// uint16 since the s2sdk rework; the negative-count Fail dropped off
-			// with the signedness.
 			if ((entry.m_nNumMetadata > 0) != (entry.m_pMetadata != nullptr))
 			{
 				context.Fail("metadata count %u but array %p",
@@ -3809,8 +3384,7 @@ void SchemaSystemSuite::InspectEnumerators(TestContext& context)
 			}
 		}
 
-		// Every enumerator has to be representable in the enum's own width.
-		// A one-byte enum holding 70000 is not a wide enum, it is a bad read.
+		// Every enumerator must be representable in the enum's own width.
 		const unsigned width = probe_enum_->m_nSizeOf;
 		if (width >= 1 && width <= 8)
 		{
@@ -3836,18 +3410,9 @@ void SchemaSystemSuite::InspectEnumerators(TestContext& context)
 	inspect.HexDump();
 }
 
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-//
-//  This interface is unusually dangerous to probe blind: much of it registers,
-//  installs or mutates schema state that the entire game reads from. A single
-//  stray Type_Atomic() call adds a type to a live scope.
-//
-//  Listed one method per line rather than as families. A reader has to be able
-//  to tell "checked, fine" from "nobody looked", and a line that says "the
-//  Type_ family, 14 methods" tells them neither which fourteen nor whether the
-//  reason applies equally to all of them.
-// -----------------------------------------------------------------------------
+// Listed one method per line, not as families, so "checked" is distinguishable from "nobody
+// looked". Much of this interface registers or mutates schema state the game reads; a stray
+// Type_Atomic() adds a type to a live scope.
 
 void SchemaSystemSuite::NoteSideEffectingCalls(TestContext& context)
 {

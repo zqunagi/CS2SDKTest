@@ -1,4 +1,4 @@
-/* Exports nothing. See the symbol-hygiene comment on the cs2sdktest target. */
+/* Exports nothing: with LD_PRELOAD any exported symbol would override the engine's. */
 {
   local: *;
 };

@@ -1,20 +1,13 @@
 /**
- * The library's entry point.
+ * Library entry point. The library is injected into cs2 before the engine loads anything (LD_PRELOAD
+ * on Linux; on Windows cst_run.exe starts cs2.exe suspended with this DLL in its import table, via
+ * Detours), so Start() only starts a worker thread. The worker waits for the server module, finds
+ * ISource2Server::GameFrame in the interface vtable by what the function does (it references the
+ * string "GameFrame"), not by SDK slot number, and swaps that slot for ours; the sweep then starts
+ * from the engine's main-thread frame.
  *
- * The library is injected into the cs2 process before the engine has loaded
- * anything: with LD_PRELOAD on Linux, and on Windows by cst_run.exe, which
- * starts cs2.exe suspended with this DLL added to its import table (Microsoft
- * Detours). Either way Start() runs inside the process at that point, so all it
- * does there is start a worker thread. The worker waits for the server module
- * (libserver.so / server.dll), finds
- * ISource2Server::GameFrame in the interface's vtable by what the function
- * does (it references the string "GameFrame") rather than by SDK slot number,
- * and swaps that one slot for ours. From then on the sweep is started from the
- * engine's own main-thread frame.
- *
- * Failure is always visible and always bounded: if the hook cannot be placed,
- * or the game never reaches a simulating map, the reason goes to the console
- * and the process exits, instead of idling until the runner's timeout.
+ * If the hook cannot be placed or the game never reaches a simulating map, the reason goes to the
+ * console and the process exits rather than idling until the runner's timeout.
  *
  *   CST_RUN=1         required; without it the library does nothing
  *   CST_RUN_SUITE=id  one suite instead of all of them
@@ -65,8 +58,7 @@ using GameFrameFn = void (*)(void* self, bool simulating, bool first_tick, bool 
 
 constexpr const char* kServerInterface = "Source2Server001";
 
-// How long to wait for things that should be quick. Both end in an exit with a
-// message; the runner's own timeout is the backstop, not the plan.
+// Waits that end in an exit with a message; the runner's own timeout is only the backstop.
 constexpr int kHookWaitSeconds = 120;
 constexpr int kSimulatingWaitSeconds = 300;
 constexpr int kQuitGraceSeconds = 20;
@@ -87,8 +79,7 @@ enum class State : int
 GameFrameFn g_original = nullptr;
 std::atomic<State> g_state{State::kWaiting};
 
-// Function-local for the same reason as the log path in Log.cpp: Start() can run
-// from a constructor, before this file's globals are constructed.
+// Function-local, like the log path in Log.cpp: Start() can run before this file's globals exist.
 std::string& Only()
 {
 	static std::string suite;
@@ -106,29 +97,20 @@ bool g_cvar_ready = false;
 
 [[noreturn]] void ExitNow(int code)
 {
-	// Terminate() does not flush: this also writes out the session log.
 	std::fflush(nullptr);
 	proc::Terminate(code);
 }
 
-// -----------------------------------------------------------------------------
-//  Running the sweep (engine main thread, inside GameFrame)
-// -----------------------------------------------------------------------------
-
 /**
- * Takes the probe convars and commands back out of ICvar, and lets go of g_pCVar.
+ * Takes the probe convars and commands back out of ICvar and clears g_pCVar.
  *
- * Each CConVar and ConCommand this build declares at file scope unregisters
- * itself from its destructor, through g_pCVar. Those destructors run when the
- * process exits, and by then the engine has already torn down the cvar system
- * that g_pCVar points at: the first one to call into it faults inside
- * libtier0. Doing the unregistering here, while the cvar system is alive, and
- * then clearing g_pCVar, leaves the destructors with nothing to call. The SDK's
- * unregister path is a no-op for a ref that is already invalid or when
- * g_pCVar is null, so running it twice is harmless.
+ * Each file-scope CConVar / ConCommand unregisters itself from its destructor through g_pCVar.
+ * Those run at process exit, after the engine has torn down the cvar system, and the first one
+ * faults inside libtier0. Unregistering here, while the cvar system is alive, and clearing
+ * g_pCVar leaves them nothing to call. The SDK's unregister path is a no-op for an invalid ref
+ * or null g_pCVar, so running it twice is harmless.
  *
- * Called once, from the main thread, after the sweep has finished with the
- * convars and before the quit command is queued.
+ * Call once, from the main thread, after the sweep and before the quit command is queued.
  */
 void ReleaseCvarSystem()
 {
@@ -177,23 +159,14 @@ void Execute()
 	CS2ST_LOG_INFO("run: sweep finished\n");
 }
 
-// -----------------------------------------------------------------------------
-//  The SDK globals a plugin framework would set up
-// -----------------------------------------------------------------------------
-
 /**
- * Sets the SDK's g_pCVar and registers the convars and commands this build
- * declares at file scope (the ConVarSuite probe convars).
+ * Sets the SDK's g_pCVar and registers the convars and commands declared at file scope (the
+ * ConVarSuite probe convars); a plugin framework such as Metamod would do this at load, but this
+ * library is preloaded or injected. Needs a live ICvar and a thread allowed to call it: the
+ * engine's main thread in the first simulating frame.
  *
- * A plugin framework such as Metamod would do this when it loads the plugin. This
- * library is preloaded or injected instead, so nothing does it for us. It only
- * touches the SDK's own registration queue and ICvar, so what it needs is a live
- * ICvar and a thread that is allowed to call it: this runs on the engine's main
- * thread, in the first simulating frame, which is the same context the sweep runs in.
- *
- * The callbacks are null on purpose. ConVar_Register's own RegisterAll already
- * hands every queued convar to ICvar::RegisterConVar; the callbacks are only a
- * way for a framework to learn about each one, and nothing here wants to know.
+ * The callbacks are null on purpose: ConVar_Register's RegisterAll already hands every queued
+ * convar to ICvar::RegisterConVar.
  */
 bool InitCvarSystem()
 {
@@ -235,8 +208,7 @@ void OnFrame(bool simulating)
 	{
 		g_clock_started = true;
 		g_clock_start = now;
-		// First simulating frame: the engine is as ready as it will get, and this is
-		// the main thread. The sweep is a delay away, so registration is long done.
+		// First simulating frame, on the main thread; the sweep is a delay away, so registration is done by then.
 		InitCvarSystem();
 		CrashRecorder::SetPhase("map_simulating");
 		CS2ST_LOG_INFO("run: map is simulating, sweeping in %ds\n", g_delay_seconds);
@@ -246,8 +218,7 @@ void OnFrame(bool simulating)
 		return;
 	}
 
-	// Set first: the sweep runs inside this frame and may take a while, and a
-	// second GameFrame must never get here while it does.
+	// Set first: the sweep runs inside this frame and a second GameFrame must not re-enter it.
 	g_state.store(State::kRunning);
 	CrashRecorder::SetPhase("sweep");
 	Execute();
@@ -267,11 +238,6 @@ void HookedGameFrame(void* self, bool simulating, bool first_tick, bool last_tic
 	g_original(self, simulating, first_tick, last_tick);
 }
 
-// -----------------------------------------------------------------------------
-//  Finding and patching the GameFrame slot
-// -----------------------------------------------------------------------------
-
-/** Is `address` inside the mapped image of `module`? */
 bool InModule(const Module& module, const void* address)
 {
 	const auto* base = static_cast<const unsigned char*>(module.base());
@@ -293,9 +259,8 @@ HookResult TryPlaceHook()
 	{
 		return HookResult::kNotYet;
 	}
-	// Module::Find answers with Metamod's loader (also built as server) when the
-	// game's own copy is not mapped yet, and Metamod's is mapped first. It is the
-	// wrong module to hook, and failing on it would end the run; wait for the real one.
+	// Module::Find returns Metamod's loader (also built as server, mapped first) while the game's
+	// own copy is not mapped yet. That is the wrong module to hook: wait for the real one.
 	const std::string& server_path = server.path();
 	if (server_path.find("/addons/") != std::string::npos ||
 	    server_path.find("\\addons\\") != std::string::npos)
@@ -330,17 +295,16 @@ HookResult TryPlaceHook()
 		return HookResult::kFailed;
 	}
 
-	// The slots of this class's table: where it ends is where a slot stops pointing
-	// into the module. They are also function starts the search can use.
+	// Where this class's table ends is where a slot stops pointing into the module; the slots are
+	// also function starts for the search.
 	std::vector<const void*> slots;
 	for (int i = 0; i < 128 && InModule(server, vtable[i]); ++i)
 	{
 		slots.push_back(vtable[i]);
 	}
 
-	// From the string outwards: the functions that name "GameFrame", then the slot
-	// that points at one of them. Nothing reads a function's body, so nothing
-	// guesses where a function ends.
+	// From the string outwards: the functions that name "GameFrame", then the slot that points at
+	// one of them. No function body is read, so nothing guesses where a function ends.
 	std::vector<const void*> referencing;
 	if (!proc::FunctionsReferencingString(server.base(), server.size(), "GameFrame", slots, referencing))
 	{
@@ -349,7 +313,7 @@ HookResult TryPlaceHook()
 		return HookResult::kFailed;
 	}
 
-	// Offsets from the module base, so a line here can be looked up in a disassembler.
+	// Offsets from the module base, so a line can be looked up in a disassembler.
 	std::string referencing_text;
 	for (const void* start : referencing)
 	{
@@ -401,10 +365,6 @@ HookResult TryPlaceHook()
 	return HookResult::kPlaced;
 }
 
-// -----------------------------------------------------------------------------
-//  The worker thread
-// -----------------------------------------------------------------------------
-
 void WorkerMain()
 {
 	for (int waited = 0;; ++waited)
@@ -432,8 +392,7 @@ void WorkerMain()
 	CS2ST_LOG_INFO("run: armed (suite=%s, delay=%ds, quit=%s)\n",
 		Only().empty() ? "all" : Only().c_str(), g_delay_seconds, g_quit_when_done ? "yes" : "no");
 
-	// Watch for a game that never gets going. The sweep itself is not watched
-	// here: a hang inside it is the runner's timeout to report.
+	// Watch for a game that never gets going; a hang inside the sweep is the runner's timeout to report.
 	for (int waited = 0; g_state.load() == State::kWaiting; ++waited)
 	{
 		if (waited >= g_delay_seconds + kSimulatingWaitSeconds)
@@ -444,8 +403,7 @@ void WorkerMain()
 		std::this_thread::sleep_for(std::chrono::seconds(1));
 	}
 
-	// A quit that the engine ignores would leave the server idling until the
-	// runner's timeout, which reads as a hang. Results are on disk by now.
+	// An ignored quit would leave the server idling until the runner's timeout, which reads as a hang.
 	while (g_state.load() != State::kDone)
 	{
 		std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -460,9 +418,8 @@ void WorkerMain()
 
 } // namespace
 
-// Runs in whatever process loaded the library: LD_PRELOAD puts it into every
-// process the launcher starts, and cst_run.exe only ever injects it into cs2.exe.
-// Only the game itself is of interest, and only when the operator asked for a run.
+// Runs in whatever process loaded the library (LD_PRELOAD reaches every process the launcher starts;
+// cst_run.exe injects only into cs2.exe). Acts only in the game, and only when CST_RUN is set.
 void Start()
 {
 	const char* enabled = EnvOrNull("CST_RUN");
@@ -487,11 +444,9 @@ void Start()
 
 	InitLogging();
 
-	// Open the run log now rather than when the sweep starts (ScopedRunLog writes
-	// into a session log that is already open). The dedicated server has a console
-	// window of its own on Windows that closes with the process, so a run that
-	// ends before the sweep, the case this exists for, would otherwise leave
-	// nothing to read.
+	// Open the run log now: ScopedRunLog writes into a session log that is already open, and on
+	// Windows the server's console window closes with the process, so a run that ends before the
+	// sweep would leave nothing to read.
 	{
 		const std::string log_path =
 			fs::Join(fs::LogDirectory(), "run-" + fs::TimestampForFileName() + ".log");
@@ -506,7 +461,7 @@ void Start()
 	CrashRecorder::Install();
 	CrashRecorder::SetPhase("plugin_loaded");
 
-	// The runner's stage detection looks for this line: its pattern ends at "loaded".
+	// The runner's stage detection matches a pattern ending at "loaded".
 	CS2ST_LOG_INFO("%s %s loaded\n", PLUGIN_DISPLAY_NAME, PLUGIN_FULL_VERSION);
 	CS2ST_LOG_INFO("built against SDK '%s' (SOURCE_ENGINE=%d)\n", PLUGIN_SDK_ENGINE, PLUGIN_SDK_ENGINE_CODE);
 

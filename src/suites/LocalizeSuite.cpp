@@ -102,10 +102,6 @@ struct TokenSample
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool LocalizeSuite::Acquire(TestContext& context)
 {
 	localize_ = static_cast<ILocalize*>(
@@ -142,10 +138,6 @@ void LocalizeSuite::ExerciseCalls(TestContext& context)
 	ExerciseGuardedWrites(context);
 	NoteSideEffectingCalls(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots
-// -----------------------------------------------------------------------------
 
 void LocalizeSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -213,10 +205,6 @@ void LocalizeSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  Language and flag state
-// -----------------------------------------------------------------------------
-
 void LocalizeSuite::ExerciseLanguage(TestContext& context)
 {
 	context.Note("[ILocalize] language and flag state");
@@ -283,10 +271,6 @@ void LocalizeSuite::ExerciseLanguage(TestContext& context)
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Lookup by an unknown token
-// -----------------------------------------------------------------------------
-
 void LocalizeSuite::ExerciseLookup(TestContext& context)
 {
 	context.Note("[ILocalize] lookups of a token nobody registered - the Safe forms must answer, the Unsafe forms must be null");
@@ -351,10 +335,6 @@ void LocalizeSuite::ExerciseLookup(TestContext& context)
 		context.Detail("-> return \"%s\", buffer \"%s\"", Str(text), out.Get());
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Lookup by a token the table holds
-// -----------------------------------------------------------------------------
 
 void LocalizeSuite::ExerciseTokenSamples(TestContext& context)
 {
@@ -500,10 +480,6 @@ void LocalizeSuite::ExerciseTokenSamples(TestContext& context)
 	}
 }
 
-// -----------------------------------------------------------------------------
-//  Formatting
-// -----------------------------------------------------------------------------
-
 void LocalizeSuite::ExerciseFormatting(TestContext& context)
 {
 	context.Note("[ILocalize] Construct*: every call writes only into a local buffer; the date is fixed so a diff never moves with the clock");
@@ -538,9 +514,8 @@ void LocalizeSuite::ExerciseFormatting(TestContext& context)
 
 		std::tm broken_down = {};
 		const std::time_t seconds = static_cast<std::time_t>(kFixedTime);
-		// Local time, not UTC: the server's own log showed the uint64 overload
-		// converts through the host time zone (09:46:40 for 1000000000 on a
-		// UTC+8 host), while the tm overload formats the fields as given.
+		// Local time, not UTC: observed on a UTC+8 host, the uint64 overload converts
+		// through the host time zone (09:46:40 for 1000000000); the tm overload formats fields as given.
 		LocalTime(&seconds, &broken_down);
 		CBufferStringN<128> from_tm(false);
 		const char* by_tm = localize_->ConstructDateString(&from_tm, LOC_DATE_NEUTRAL_TIMESTAMP, &broken_down, false);
@@ -575,9 +550,7 @@ void LocalizeSuite::ExerciseFormatting(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ILocalize::unk101 / unk102", {
-		// Unidentified, but both take plain values and write only into our
-		// buffers. Recorded, never judged: the point is that the log shows
-		// when their behaviour changes.
+		// Unidentified; recorded, never judged.
 		CBufferStringN<128> out(false);
 		const char* text = localize_->unk101("plain text", &out);
 		double value = 0.0;
@@ -591,10 +564,6 @@ void LocalizeSuite::ExerciseFormatting(TestContext& context)
 	context.SkipCall("ILocalize::unk103", "unidentified, takes four plain arguments whose meaning is not known; calling it blind is not safe");
 	context.SkipCall("ILocalize::CompileString", "allocates an ILocalizeCompiledString the SDK gives no way to free");
 }
-
-// -----------------------------------------------------------------------------
-//  Files
-// -----------------------------------------------------------------------------
 
 void LocalizeSuite::ExerciseFiles(TestContext& context)
 {
@@ -625,10 +594,6 @@ void LocalizeSuite::ExerciseFiles(TestContext& context)
 		context.Detail("-> \"%s\"", Str(localize_->unk401(0)));
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Writes that put back what they found
-// -----------------------------------------------------------------------------
 
 void LocalizeSuite::ExerciseGuardedWrites(TestContext& context)
 {
@@ -683,8 +648,7 @@ void LocalizeSuite::ExerciseGuardedWrites(TestContext& context)
 	});
 
 	CS2ST_CALL(context, "ILocalize::InstallChangeCallback / RemoveChangeCallback", {
-		// Installed and removed back to back; the callback is static so the
-		// engine never holds a dangling pointer, even if Remove did nothing.
+		// The callback is static so the engine never holds a dangling pointer, even if Remove did nothing.
 		g_change_callback.calls = 0;
 		localize_->InstallChangeCallback(&g_change_callback, 0);
 		localize_->RemoveChangeCallback(&g_change_callback);
@@ -761,10 +725,6 @@ void LocalizeSuite::ExerciseGuardedWrites(TestContext& context)
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  What is deliberately not called
-// -----------------------------------------------------------------------------
 
 void LocalizeSuite::NoteSideEffectingCalls(TestContext& context)
 {

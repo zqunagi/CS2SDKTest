@@ -16,7 +16,7 @@
 #include "testkit/PrivateField.h"
 #include "testkit/StructInspector.h"
 
-// The 8 bytes after the bitfield word; which member is live depends on the type.
+// The 8 bytes after the bitfield word; the live member depends on the type.
 CS2ST_PRIVATE_FIELD(kKv3Data, KeyValues3, KeyValues3::Data_t, m_Data);
 
 namespace cs2st
@@ -27,7 +27,7 @@ namespace
 constexpr int kMaxMembersWalked = 4096;
 constexpr int kMaxNamesPrinted = 16;
 
-/** Bit order of KeyValues3's bitfields, as declared: ctx, freeArray, TypeEx:8, SubType:8. */
+// Bitfield order as declared: ctx, freeArray, TypeEx:8, SubType:8.
 unsigned DecodeTypeEx(std::uint64_t word) { return static_cast<unsigned>((word >> 2) & 0xFF); }
 unsigned DecodeSubType(std::uint64_t word) { return static_cast<unsigned>((word >> 10) & 0xFF); }
 
@@ -38,7 +38,7 @@ std::uint64_t ReadWord(const KeyValues3* kv)
 	return word;
 }
 
-/** A KeyValues3 in storage that is never destructed (see the header comment). */
+// Storage is deliberately never destructed.
 KeyValues3* MakeLeakedKv3()
 {
 	void* storage = ::operator new(sizeof(KeyValues3));

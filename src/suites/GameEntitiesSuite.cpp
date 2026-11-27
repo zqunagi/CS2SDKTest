@@ -8,10 +8,6 @@
 #include "core/Log.h"
 #include "testkit/UtlVectorGuard.h"
 
-// CCheckTransmitInfo is not given a StructInspector here: the engine builds it
-// per client and only passes it into CheckTransmit / ShouldClientReceive...,
-// so no interface hands one out for us to read. See NoteSideEffectingCalls.
-
 namespace cs2st
 {
 namespace
@@ -31,17 +27,11 @@ const char* TierName(AppSystemTier_t tier)
 	}
 }
 
-// The transmit sets CheckTransmit writes into. 16384 bits each, so too large
-// for comfort on the guarded stack; zero-initialised static storage is also
-// what a "nothing transmitted yet" input should look like.
+// Transmit sets CheckTransmit writes into: 16384 bits each, too large for the guarded stack.
 CBitVec<16384> g_union_transmit;
 CBitVec<16384> g_scratch_transmit;
 
 } // namespace
-
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
 
 bool GameEntitiesSuite::Acquire(TestContext& context)
 {
@@ -75,10 +65,6 @@ void GameEntitiesSuite::ExerciseCalls(TestContext& context)
 	ExerciseEntityQueries(context);
 	NoteSideEffectingCalls(context);
 }
-
-// -----------------------------------------------------------------------------
-//  IAppSystem - the first 11 slots, same as every other AppSystem interface
-// -----------------------------------------------------------------------------
 
 void GameEntitiesSuite::ExerciseAppSystem(TestContext& context)
 {
@@ -142,18 +128,12 @@ void GameEntitiesSuite::ExerciseAppSystem(TestContext& context)
 	context.SkipCall("IAppSystem::Disconnect", "would tear down engine interfaces");
 }
 
-// -----------------------------------------------------------------------------
-//  The interface's own slots that can be called with arguments we can build
-// -----------------------------------------------------------------------------
-
 void GameEntitiesSuite::ExerciseEntityQueries(TestContext& context)
 {
 	context.Note("[ISource2GameEntities] the destructor takes two slots before these; "
 	             "GetAlternateBaselineName is the probe (read-only, const)");
 
-	// Entity index 0 is the world. With no map loaded the game may have no
-	// entity system to ask, so a CRASHED here on an idle server says "no entity
-	// system", which the GameEntitySystemSuite rows beside it will confirm.
+	// With no map loaded the game may have no entity system; a CRASHED here on an idle server means that.
 	CS2ST_CALL(context, "ISource2GameEntities::GetAlternateBaselineName [entity 0]", {
 		const char* name = nullptr;
 		const bool found = entities_->GetAlternateBaselineName(CEntityIndex(0), &name);
@@ -176,9 +156,7 @@ void GameEntitiesSuite::ExerciseEntityQueries(TestContext& context)
 		}
 	});
 
-	// Empty list in: nothing to pack, so nothing for the callee to change.
-	// Empty, so the vector never allocates; the guard is for the Windows heap
-	// rule if a later edit adds elements.
+	// Empty list in: nothing to pack. The vector never allocates; the guard covers the Windows heap rule.
 	CS2ST_CALL(context, "ISource2GameEntities::OnPrePackEntities [empty list]", {
 		CUtlVector<Entity2Networkable_t*> ents;
 		UtlVectorGuard<CUtlVector<Entity2Networkable_t*>> guard(ents);
@@ -190,9 +168,7 @@ void GameEntitiesSuite::ExerciseEntityQueries(TestContext& context)
 		}
 	});
 
-	// Zero clients, zero entities: every loop in the callee has no iterations,
-	// so what is left is the slot and the argument layout (the bit-vector
-	// references and the three pointers). The bit vectors are ours.
+	// Zero clients and entities: the loops do not run, leaving the slot and argument layout.
 	CS2ST_CALL(context, "ISource2GameEntities::CheckTransmit [0 clients, 0 entities]", {
 		g_union_transmit.ClearAll();
 		g_scratch_transmit.ClearAll();
@@ -207,10 +183,6 @@ void GameEntitiesSuite::ExerciseEntityQueries(TestContext& context)
 		}
 	});
 }
-
-// -----------------------------------------------------------------------------
-//  Everything deliberately not called
-// -----------------------------------------------------------------------------
 
 void GameEntitiesSuite::NoteSideEffectingCalls(TestContext& context)
 {

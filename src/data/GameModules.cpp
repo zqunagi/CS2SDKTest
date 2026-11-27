@@ -8,8 +8,7 @@ namespace cs2st
 namespace
 {
 
-// Ordered by how likely a module is to answer an interface query, so the
-// common cases resolve on the first or second try rather than after twenty.
+// Ordered by how likely a module is to answer an interface query.
 const GameModuleDesc kGameModules[] = {
 	{"engine2",           nullptr, nullptr, "engine core, Source2Engine* interfaces"},
 	{"server",            nullptr, nullptr, "game server DLL, Source2Server* interfaces"},
@@ -34,8 +33,7 @@ const GameModuleDesc kGameModules[] = {
 	{"matchmaking",       nullptr, nullptr, "matchmaking services"},
 	{"client",            nullptr, nullptr, "client DLL; listen servers only"},
 	{"steamnetworkingsockets", nullptr, nullptr, "Steam datagram transport"},
-	// Valve decorates the Steam API differently on each platform, which is
-	// what the explicit-name columns are for.
+	// Steam API names differ per platform.
 	{"steam_api",         "steam_api64.dll", "libsteam_api.so", "Steam client API"},
 };
 
@@ -82,8 +80,7 @@ std::string ResolveModuleFileName(const std::string& id)
 	{
 		return PlatformModuleName(*desc);
 	}
-	// Not in the table is fine - a test module may want something we never
-	// listed, and plain decoration is right for almost everything.
+	// An id not in the table gets plain decoration.
 	return Module::Decorate(id);
 }
 

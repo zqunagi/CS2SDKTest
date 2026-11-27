@@ -38,8 +38,7 @@ TestRunner TestRunner::CreateDefault()
 {
 	TestRunner runner;
 
-	// One line per suite. Nothing else in the pipeline needs to know they
-	// exist; registration order is the order they appear in a log.
+	// Registration order is the order suites appear in a log.
 	runner.Add(std::unique_ptr<ITestSuite>(new Source2EngineSuite()));
 	runner.Add(std::unique_ptr<ITestSuite>(new Source2ServerSuite()));
 	runner.Add(std::unique_ptr<ITestSuite>(new Source2GameClientsSuite()));
@@ -98,18 +97,15 @@ const ITestSuite* TestRunner::Find(const std::string& id) const
 
 RunTally TestRunner::RunCalls(TestContext& context, const std::string& only)
 {
-	// One scope around the whole sweep. On Linux this is what installs the
-	// fault handlers, and it takes the engine's own out of the way for as long
-	// as it is alive - so it wraps the sweep, not each call.
+	// One scope around the whole sweep, not each call.
 	FaultGuardScope guard;
 	if (!FaultGuardScope::IsActive())
 	{
 		CS2ST_LOG_WARN("fault guard could not be armed; a bad call will crash the server\n");
 	}
 
-	// Opened after the guard so a failure to open is logged like any other
-	// warning, and before the first suite so the start line is on disk before
-	// anything can go wrong. A sink that cannot open just means no JSON.
+	// Opened before the first suite so the start line is on disk before anything can
+	// go wrong. A sink that cannot open just means no JSON.
 	ResultSink& sink = ResultSink::Get();
 	sink.SetScope(only.empty() ? std::string("all") : only);
 	sink.Open();
@@ -123,9 +119,8 @@ RunTally TestRunner::RunCalls(TestContext& context, const std::string& only)
 
 		context.BeginSection(suite->Id(), suite->DisplayName());
 
-		// Acquire failing is a normal outcome, not an error: a client-only
-		// interface is legitimately absent on a dedicated server. Say so once
-		// and move on rather than failing every call underneath it.
+		// A failed Acquire is normal (a client-only interface is absent on a dedicated
+		// server): reported once, its calls are not attempted.
 		if (!suite->Acquire(context))
 		{
 			context.Note("skipped: could not acquire the interfaces this suite needs");

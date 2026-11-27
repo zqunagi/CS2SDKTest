@@ -20,7 +20,7 @@ namespace cs2st
 namespace
 {
 
-/** Plain data, so it can be filled from inside an SEH filter or a signal handler. */
+// Plain data, fillable from an SEH filter or a signal handler.
 struct RawFault
 {
 	unsigned long code = 0;
@@ -32,9 +32,6 @@ struct RawFault
 
 int g_scope_depth = 0;
 
-// -----------------------------------------------------------------------------
-//  Windows
-// -----------------------------------------------------------------------------
 #if CS2ST_WINDOWS
 
 const char* SehCodeName(unsigned long code)
@@ -56,9 +53,7 @@ const char* SehCodeName(unsigned long code)
 	}
 }
 
-// C++ exceptions are thrown with this code by the MSVC runtime. They are a
-// normal control-flow mechanism, not a fault, and swallowing them here would
-// hide real errors from the code that meant to catch them.
+// MSVC C++ exceptions use this code; they are control flow, not faults, and must pass through.
 constexpr unsigned long kCppExceptionCode = 0xE06D7363u;
 
 int SehFilter(unsigned long code, EXCEPTION_POINTERS* pointers, RawFault* out)
@@ -77,8 +72,7 @@ int SehFilter(unsigned long code, EXCEPTION_POINTERS* pointers, RawFault* out)
 		const EXCEPTION_RECORD* record = pointers->ExceptionRecord;
 		out->instruction = record->ExceptionAddress;
 
-		// For access violations the first parameter is the access type and the
-		// second is the address that was touched.
+		// Access violation: parameter 0 is the access type, 1 the address touched.
 		if ((code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_IN_PAGE_ERROR) &&
 			record->NumberParameters >= 2)
 		{
@@ -91,9 +85,8 @@ int SehFilter(unsigned long code, EXCEPTION_POINTERS* pointers, RawFault* out)
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
-// Kept out of line so the std::function call cannot be inlined into the __try
-// frame: MSVC rejects a function that both uses SEH and holds objects needing
-// unwinding (C2712), and an inlined operator() would introduce them.
+// Out of line so std::function's call is not inlined into the __try frame (MSVC C2712:
+// SEH function with objects needing unwinding).
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -102,7 +95,7 @@ void CallBody(const std::function<void()>& body)
 	body();
 }
 
-// This function must contain nothing that requires unwinding - see above.
+// Must contain nothing that requires unwinding (C2712).
 bool InvokeWithSeh(const std::function<void()>& body, RawFault* fault)
 {
 	__try
@@ -139,9 +132,6 @@ std::string DescribeFault(const RawFault& fault)
 	return buffer;
 }
 
-// -----------------------------------------------------------------------------
-//  POSIX
-// -----------------------------------------------------------------------------
 #else
 
 const int kGuardedSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE};
@@ -152,19 +142,16 @@ struct sigaction g_previous[kGuardedSignalCount];
 stack_t g_previous_altstack;
 bool g_altstack_installed = false;
 
-// A fault that happens because the stack is exhausted cannot run a handler on
-// that same stack, so the handler gets its own.
+// Own stack for the handler (a stack-exhaustion fault cannot run on the same stack).
 constexpr std::size_t kAltStackSize = 64 * 1024;
 char g_altstack_memory[kAltStackSize];
 
-// Per-thread: another thread faulting while this one is armed must not be
-// hijacked into this thread's jump buffer.
+// Per-thread: another thread's fault must not jump into this thread's buffer.
 thread_local sigjmp_buf t_jump;
 thread_local volatile sig_atomic_t t_armed = 0;
 
-// Written by the handler, read after siglongjmp. These have to survive the
-// jump, and local variables are not guaranteed to - the compiler may have kept
-// them in registers that siglongjmp restores to their sigsetjmp-time values.
+// Written by the handler, read after siglongjmp; locals may be restored to their
+// sigsetjmp-time register values, so these are not locals.
 thread_local RawFault t_fault;
 thread_local FaultInfo* t_fault_out = nullptr;
 
@@ -180,7 +167,7 @@ int SignalIndex(int signal_number)
 	return -1;
 }
 
-/** Hands a signal we did not arm for back to whoever had the handler. */
+// Hands a signal we did not arm for back to the previous handler.
 void ForwardToPrevious(int signal_number, siginfo_t* info, void* ucontext)
 {
 	const int index = SignalIndex(signal_number);
@@ -206,8 +193,7 @@ void ForwardToPrevious(int signal_number, siginfo_t* info, void* ucontext)
 	}
 	if (previous.sa_handler == SIG_DFL)
 	{
-		// Put the default back and let the instruction re-fault into it, so the
-		// process dies the way it would have without us in the way.
+		// Restore the default and re-fault so the process dies as it would have.
 		struct sigaction restore;
 		std::memset(&restore, 0, sizeof(restore));
 		restore.sa_handler = SIG_DFL;
@@ -235,12 +221,9 @@ void FaultHandler(int signal_number, siginfo_t* info, void* ucontext)
 	t_fault.has_address = (info != nullptr);
 	t_fault.instruction = nullptr;
 
-	// Jumping out of a signal handler is not something the standard blesses,
-	// but for a synchronous fault raised by the faulting instruction itself it
-	// is the established technique: the kernel has not retried the instruction
-	// yet, and sigsetjmp(buf, 1) means siglongjmp restores the signal mask -
-	// without which SIGSEGV would stay blocked and the next fault would kill
-	// the process outright.
+	// siglongjmp out of a handler is only valid for a synchronous fault; sigsetjmp(buf, 1)
+	// makes it restore the signal mask, otherwise SIGSEGV stays blocked and the next
+	// fault kills the process.
 	siglongjmp(t_jump, 1);
 }
 
@@ -267,8 +250,7 @@ bool InstallHandlers()
 	{
 		if (sigaction(kGuardedSignals[i], &action, &g_previous[i]) != 0)
 		{
-			// Put back whatever was already replaced rather than leaving the
-			// process half-guarded.
+			// Roll back the handlers already replaced.
 			for (std::size_t j = 0; j < i; ++j)
 			{
 				sigaction(kGuardedSignals[j], &g_previous[j], nullptr);
@@ -359,10 +341,6 @@ bool IsGuardAvailable()
 #endif
 }
 
-// -----------------------------------------------------------------------------
-//  FaultGuardScope
-// -----------------------------------------------------------------------------
-
 FaultGuardScope::FaultGuardScope()
 {
 #if !CS2ST_WINDOWS
@@ -404,10 +382,6 @@ bool FaultGuardScope::IsActive()
 	return g_scope_depth > 0;
 }
 
-// -----------------------------------------------------------------------------
-//  InvokeGuarded
-// -----------------------------------------------------------------------------
-
 CallOutcome InvokeGuarded(const std::function<void()>& body, FaultInfo* fault)
 {
 	if (fault != nullptr)
@@ -427,8 +401,7 @@ CallOutcome InvokeGuarded(const std::function<void()>& body, FaultInfo* fault)
 		return CallOutcome::kOk;
 	}
 
-	// After a stack overflow the guard page is gone; without resetting it the
-	// next overflow terminates the process instead of raising again.
+	// After a stack overflow the guard page is gone; reset it so the next overflow raises again.
 	if (raw.code == EXCEPTION_STACK_OVERFLOW)
 	{
 		_resetstkoflw();
@@ -453,8 +426,7 @@ CallOutcome InvokeGuarded(const std::function<void()>& body, FaultInfo* fault)
 		return CallOutcome::kOk;
 	}
 
-	// Reached through the pointer rather than the parameter, because after
-	// siglongjmp the parameter's value is not guaranteed to be intact.
+	// Via the pointer: the parameter is not guaranteed intact after siglongjmp.
 	t_fault_out = fault;
 	t_fault = RawFault();
 
@@ -467,8 +439,7 @@ CallOutcome InvokeGuarded(const std::function<void()>& body, FaultInfo* fault)
 		return CallOutcome::kOk;
 	}
 
-	// Back here from the handler. Nothing between the fault and this point was
-	// unwound: destructors were skipped, so whatever the call held is leaked.
+	// Back from the handler; nothing was unwound, so whatever the call held is leaked.
 	t_armed = 0;
 
 	FaultInfo* out = t_fault_out;

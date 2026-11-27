@@ -10,21 +10,14 @@ namespace cs2st
 namespace
 {
 
-/** Reads taken in a row to look for a clock that steps backwards. */
 constexpr int kMonotonicReads = 64;
 
-/**
- * Ceiling on every spin loop in this file. Plat_USTime costs tens of
- * nanoseconds, so a 2 ms wait needs tens of thousands of reads; this is far
- * above that, and exists so a clock that stopped advancing ends a loop with a
- * finding instead of hanging the server thread.
- */
+// Ceiling on every spin loop, so a stalled clock ends in a finding instead of
+// hanging the server thread. Far above the tens of thousands of reads a 2 ms wait needs.
 constexpr int kMaxSpins = 5000000;
 
-/** How long the tick-rate cross-check watches both clocks, in microseconds. */
 constexpr std::uint64_t kWatchMicroSecs = 2000;
 
-/** A deadline short enough to spin to and long enough to measure. */
 constexpr std::uint64_t kShortLimitMicroSecs = 1000;
 
 constexpr std::uint64_t kOneSecond = 1000000;
@@ -37,15 +30,8 @@ constexpr unsigned long long ull(std::uint64_t value)
 
 } // namespace
 
-// -----------------------------------------------------------------------------
-//  Acquire
-// -----------------------------------------------------------------------------
-
 bool Tier0PlatformSuite::Acquire(TestContext& context)
 {
-	// Free functions linked straight from tier0's import library: nothing to
-	// query. A tier0 that lacked the exports would fail at load, not here, so the
-	// only thing worth recording is that the module is the one answering.
 	const Module& module = context.GetModule("tier0");
 	if (!module.IsValid())
 	{
@@ -59,10 +45,6 @@ bool Tier0PlatformSuite::Acquire(TestContext& context)
 	return true;
 }
 
-// -----------------------------------------------------------------------------
-//  ExerciseCalls
-// -----------------------------------------------------------------------------
-
 void Tier0PlatformSuite::ExerciseCalls(TestContext& context)
 {
 	ExerciseTicks(context);
@@ -70,13 +52,8 @@ void Tier0PlatformSuite::ExerciseCalls(TestContext& context)
 	ExerciseLimitTimer(context);
 }
 
-// -----------------------------------------------------------------------------
-//  Plat_RelativeTicks
-//
-//  The one fact the SDK states about it is in the declaration's comment: "Clock
-//  ticks, never decreasing". That is the only thing judged as Fail here. The tick
-//  unit is not stated anywhere, so it is measured below instead of assumed.
-// -----------------------------------------------------------------------------
+// The SDK states only "Clock ticks, never decreasing"; that is the only Fail
+// criterion. The tick unit is unstated, so it is measured, not assumed.
 
 void Tier0PlatformSuite::ExerciseTicks(TestContext& context)
 {
@@ -121,23 +98,16 @@ void Tier0PlatformSuite::ExerciseTicks(TestContext& context)
 		}
 		if (stalled == kMonotonicReads - 1)
 		{
-			// Equal reads are legal on a coarse clock, but a clock that did not
-			// move across 64 back-to-back reads and a full loop of work is the
-			// shape of a counter that is not counting.
+			// Equal reads are legal on a coarse clock, but no movement across the whole loop means a stalled counter.
 			context.Suspect("the tick clock did not advance across %d reads",
 				kMonotonicReads);
 		}
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  Plat_TicksAfterMicroSecs
-//
-//  "Plat_RelativeTicks() nMicroSecs from now" - so against its own clock it is
-//  checkable three ways: zero microseconds is now, the answer grows with the
-//  argument, and the growth per second is the tick rate, which an independent
-//  microsecond clock (Plat_USTime) can then confirm.
-// -----------------------------------------------------------------------------
+// SDK: "Plat_RelativeTicks() nMicroSecs from now". Checked three ways: zero is
+// now, it grows with the argument, and growth per second (the tick rate) matches
+// the independent clock Plat_USTime.
 
 void Tier0PlatformSuite::ExerciseDeadlines(TestContext& context)
 {
@@ -152,16 +122,13 @@ void Tier0PlatformSuite::ExerciseDeadlines(TestContext& context)
 			ull(before), ull(after));
 		if (deadline < before || deadline > after)
 		{
-			// Suspect: "from now" with zero microseconds is now, but the SDK does
-			// not say the two functions read the clock the same way, so a few
-			// ticks of rounding would not be damage.
+			// Suspect: the SDK does not say both functions read the clock the same way.
 			context.Suspect("a deadline of zero microseconds is not between the "
 			                "reads taken either side of it");
 		}
 	});
 
-	// Both deadlines are taken back to back; the second is a second further out,
-	// so the difference is the tick rate with a read's worth of jitter in it.
+	// Back-to-back deadlines one second apart: the difference is the tick rate plus read jitter.
 	std::uint64_t ticks_per_second = 0;
 
 	CS2ST_CALL(context, "Plat_TicksAfterMicroSecs [grows with the argument]", {
@@ -178,8 +145,7 @@ void Tier0PlatformSuite::ExerciseDeadlines(TestContext& context)
 		ticks_per_second = one_second - now_deadline;
 		context.Detail("   one second is %llu ticks", ull(ticks_per_second));
 
-		// Linearity: the second second adds as many ticks as the first, give or
-		// take the jitter between the three reads.
+		// Linearity: the second second adds as many ticks as the first, within read jitter.
 		const std::uint64_t first_step = one_second - now_deadline;
 		const std::uint64_t second_step = two_seconds - one_second;
 		const double ratio = static_cast<double>(second_step) / static_cast<double>(first_step);
@@ -199,9 +165,7 @@ void Tier0PlatformSuite::ExerciseDeadlines(TestContext& context)
 			return;
 		}
 
-		// Two independent clocks watching the same interval: the microseconds
-		// Plat_USTime counts, scaled by the tick rate the deadline function
-		// implies, have to match the ticks Plat_RelativeTicks counted.
+		// Independent check: Plat_USTime microseconds scaled by the implied tick rate must match Plat_RelativeTicks.
 		const std::uint64_t ticks_start = Plat_RelativeTicks();
 		const std::uint64_t micro_start = Plat_USTime();
 		std::uint64_t micro_now = micro_start;
@@ -232,23 +196,15 @@ void Tier0PlatformSuite::ExerciseDeadlines(TestContext& context)
 			ull(ticks_per_second), ratio);
 		if (ratio < 0.5 || ratio > 2.0)
 		{
-			// Wide on purpose: the two reads either side are not atomic and a
-			// preempted thread stretches one of them. A factor of two is not
-			// scheduling noise - it is a clock counting in another unit.
+			// Wide on purpose (reads are not atomic); a factor of two means another unit.
 			context.Suspect("the tick clock and Plat_USTime disagree about how much "
 			                "time passed by a factor of %.2f", ratio);
 		}
 	});
 }
 
-// -----------------------------------------------------------------------------
-//  CLimitTimer
-//
-//  An inline class in the SDK header: SetLimit stores Plat_TicksAfterMicroSecs
-//  and BLimitReached compares it with Plat_RelativeTicks. Its two tier0 calls are
-//  covered above; what is left is whether the header composes them the way a
-//  plugin relies on, with the real clock behind it.
-// -----------------------------------------------------------------------------
+// CLimitTimer is inline in the SDK header; its two tier0 calls are covered
+// above, so this checks only that the header composes them correctly.
 
 void Tier0PlatformSuite::ExerciseLimitTimer(TestContext& context)
 {
@@ -268,8 +224,7 @@ void Tier0PlatformSuite::ExerciseLimitTimer(TestContext& context)
 		const CLimitTimer timer(0);
 		bool reached = timer.BLimitReached();
 		int polls = 1;
-		// The first poll can land a tick before the deadline the constructor
-		// computed; the clock has to catch up within a handful of reads.
+		// The first poll can land a tick before the constructor's deadline.
 		while (!reached && polls < kMonotonicReads)
 		{
 			reached = timer.BLimitReached();

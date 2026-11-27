@@ -8,7 +8,6 @@ namespace cs2st
 namespace
 {
 
-/** How many matches to count before declaring the scan done. */
 constexpr std::size_t kMaxMatches = 2;
 
 int HexDigit(char c)
@@ -26,11 +25,8 @@ const char* ParseBytePattern(const std::string& text, BytePattern& out)
 	out.bytes.clear();
 	out.wildcard.clear();
 
-	// The unit is the whitespace-separated token, not the character: one
-	// token is one byte - "48" - or a wildcard, written "?" or "??", the two
-	// spellings the ecosystem's gamedata files use for "any byte". A '?'
-	// token is whole on its own, which is why wildcard state cannot share
-	// the waiting-for-a-low-nibble flag hex digits use.
+	// A token is one byte ("48") or a wildcard ("?" or "??"). A '?' token is whole on its own, so
+	// wildcard state cannot share the waiting-for-a-low-nibble flag that hex digits use.
 	std::size_t i = 0;
 	while (true)
 	{
@@ -58,8 +54,7 @@ const char* ParseBytePattern(const std::string& text, BytePattern& out)
 		}
 		if (token.find('?') != std::string::npos)
 		{
-			// "?3" and "3?" - a byte that is half wildcard is not a thing
-			// any scanner in the ecosystem defines.
+			// "?3" and "3?": a half-wildcard byte is not defined by any scanner in the ecosystem.
 			return "'?' cannot be combined with a hex digit";
 		}
 		if (token.size() < 2)

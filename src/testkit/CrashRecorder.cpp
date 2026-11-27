@@ -1,6 +1,4 @@
-// REG_RIP and friends come from <ucontext.h> only under _GNU_SOURCE. The
-// compilers define it for C++ on Linux already; this makes it independent of
-// that, and has to precede the first system header.
+// REG_RIP and friends need _GNU_SOURCE; must precede the first system header.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE 1
 #endif
@@ -68,7 +66,7 @@ char g_report[32 * 1024];
 char g_console[3 * 1024];
 Frame g_frames[kMaxFrames];
 
-/** Bounded, allocation-free text builder. Drops what does not fit. */
+// Bounded, allocation-free text builder. Drops what does not fit.
 class Writer
 {
 public:
@@ -136,7 +134,7 @@ public:
 		}
 	}
 
-	/** A JSON string. Anything outside printable ASCII becomes '?'. */
+	// Anything outside printable ASCII becomes '?'.
 	void Quoted(const char* s)
 	{
 		Put('"');
@@ -193,7 +191,7 @@ void CopyTruncated(char* destination, std::size_t capacity, const char* source)
 	destination[i] = '\0';
 }
 
-/** The last path component, whichever separator the platform uses. */
+// The last path component, either separator.
 const char* BaseNameAny(const char* path)
 {
 	const char* base = path;
@@ -214,16 +212,13 @@ const char* BaseNameAny(const char* path)
 namespace
 {
 
-// Everything the handler touches is static and sized up front: it may be
-// running because the heap is what broke.
 const int kSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
 constexpr int kSignalCount = static_cast<int>(sizeof(kSignals) / sizeof(kSignals[0]));
 
 struct sigaction g_previous[kSignalCount];
 std::atomic<bool> g_installed{false};
 
-// The first thread to get here writes the report; everything after that only
-// waits for it to finish and lets the process die.
+// The first thread in writes the report; later ones wait for it and let the process die.
 std::atomic<int> g_entered{0};
 std::atomic<int> g_done{0};
 
@@ -252,7 +247,7 @@ const char* SignalName(int signal_number)
 	}
 }
 
-/** Signals that carry a meaningful faulting address in si_addr. */
+// Signals that carry a meaningful faulting address in si_addr.
 bool HasFaultAddress(int signal_number)
 {
 	return signal_number == SIGSEGV || signal_number == SIGBUS
@@ -281,10 +276,6 @@ void RestoreDefault(int signal_number)
 	::sigaction(signal_number, &action, nullptr);
 }
 
-// -----------------------------------------------------------------------------
-//  Module lookup, from /proc/self/maps
-// -----------------------------------------------------------------------------
-
 unsigned long long ParseHex(const char*& p)
 {
 	unsigned long long value = 0;
@@ -310,13 +301,9 @@ unsigned long long ParseHex(const char*& p)
 	}
 }
 
-/**
- * One line of /proc/self/maps: `start-end perms offset dev inode   path`.
- *
- * A module's base is the start of its first mapping, which maps lists first
- * and with offset 0. Lines without a path (bss, anonymous) are skipped over
- * rather than ending the module, since they sit between a library's segments.
- */
+// One line of /proc/self/maps: `start-end perms offset dev inode   path`. A module's
+// base is the start of its first mapping (listed first, offset 0). Pathless lines
+// (bss, anonymous) sit between a library's segments and do not end the module.
 void HandleMapsLine(const char* line, int frame_count,
 	char* current_path, std::size_t current_capacity, unsigned long long* current_base)
 {
@@ -370,7 +357,6 @@ void HandleMapsLine(const char* line, int frame_count,
 		}
 		else
 		{
-			// [stack], [heap], anonymous: say what it is rather than nothing.
 			CopyTruncated(frame.module, kModuleLen, path);
 			frame.base = 0;
 		}
@@ -422,10 +408,6 @@ void ResolveFrames(int frame_count)
 	::close(fd);
 }
 
-// -----------------------------------------------------------------------------
-//  The report
-// -----------------------------------------------------------------------------
-
 void AddFrame(int index, const void* pc)
 {
 	Frame& frame = g_frames[index];
@@ -442,7 +424,7 @@ struct ExecRange
 };
 ExecRange g_exec[768];
 
-/** Executable mappings, so a stack word can be tested for "could be a return address". */
+// Executable mappings, to test whether a stack word could be a return address.
 int CollectExecRanges()
 {
 	const int fd = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
@@ -502,12 +484,9 @@ int CollectExecRanges()
 	return count;
 }
 
-/**
- * Fallback for code without frame pointers or unwind data, where backtrace()
- * stops at the faulting function: look through the words just above the stack
- * pointer for values that point into executable memory. Those are mostly real
- * return addresses, with some stale ones mixed in, so it is a lead and not a proof.
- */
+// Fallback where backtrace() stops at the faulting function (no frame pointers or
+// unwind data): scans words above the stack pointer for executable addresses. Mostly
+// return addresses with some stale ones; a lead, not proof.
 void ScanStack(void* context, int* frame_count)
 {
 #if defined(__linux__) && defined(__x86_64__)
@@ -572,9 +551,8 @@ void WriteReport(int signal_number, const siginfo_t* info, void* context)
 	(void)context;
 #endif
 
-	// The unwinder starts inside this handler, so the first frames are ours and
-	// the signal trampoline. Start at the frame that is the interrupted pc; if
-	// it is not found (a jump to garbage), say where it died and skip the two.
+	// The first frames are the handler and the signal trampoline. Start at the frame
+	// equal to the interrupted pc; if absent (jump to garbage), record the pc and skip two.
 	void* raw[kMaxFrames + 4];
 	const int raw_count = ::backtrace(raw, kMaxFrames + 4);
 	int first = -1;
@@ -683,8 +661,7 @@ void WriteReport(int signal_number, const siginfo_t* info, void* context)
 		::close(fd);
 	}
 
-	// The same facts on the console, so console.log tells the story on its own
-	// when the file could not be written (or the reader only has the log).
+	// Same facts on the console, for when the file could not be written.
 	Writer text(g_console, sizeof(g_console));
 	text.Raw("[SDKTEST] FATAL ");
 	text.Raw(SignalName(signal_number));
@@ -732,7 +709,7 @@ void WriteReport(int signal_number, const siginfo_t* info, void* context)
 
 void FatalHandler(int signal_number, siginfo_t* info, void* context);
 
-/** Hands the signal on to whoever had it before us, or lets the default happen. */
+// Hands the signal to the previous handler, or lets the default happen.
 void Chain(int index, int signal_number, siginfo_t* info, void* context)
 {
 	const struct sigaction& previous = g_previous[index];
@@ -752,9 +729,8 @@ void Chain(int index, int signal_number, siginfo_t* info, void* context)
 		return;
 	}
 
-	// Default, or ignored: ignoring a synchronous fault would just re-fault
-	// forever, so both mean "die the normal way". The instruction re-executes
-	// when this returns, and now lands in the default action.
+	// Default or ignored: ignoring a synchronous fault would re-fault forever, so both
+	// mean "die the normal way"; the instruction re-executes into the default action.
 	RestoreDefault(signal_number);
 }
 
@@ -780,9 +756,8 @@ void FatalHandler(int signal_number, siginfo_t* info, void* context)
 		return;
 	}
 
-	// Already reported: either another thread is writing it right now (give it
-	// a moment, dying first would cut the file short), or the chain above came
-	// back around to us. Either way the process should now die for real.
+	// Already reported: another thread is writing (give it time, dying first would cut
+	// the file short) or the chain came back around to us. Either way, die.
 	for (int waited = 0; waited < 200 && g_done.load() == 0; ++waited)
 	{
 		struct timespec pause;
@@ -858,11 +833,8 @@ bool ReadQword(const void* address, DWORD64* value)
 	}
 }
 
-/**
- * Walks the stack from the faulting context with the unwind tables (.pdata), the
- * same data the OS uses, so frames are right without frame pointers. A function
- * with no entry is a leaf: its return address is at the top of the stack.
- */
+// Walks the stack with the unwind tables (.pdata), so no frame pointers are needed.
+// A function with no entry is a leaf: its return address is at the top of the stack.
 int CaptureFrames(const CONTEXT& start)
 {
 #if defined(_M_X64)
@@ -958,8 +930,7 @@ void WriteReport(const EXCEPTION_POINTERS* info, bool unhandled)
 	json.Quoted(CodeName(code));
 	json.Raw(",\"exception_code\":");
 	json.QuotedHex(code);
-	// false: seen first, before anything had a chance to handle it, so a handler
-	// further up could still have dealt with it. true: nothing did.
+	// false: seen first, a handler further up could still handle it. true: nothing did.
 	json.Raw(",\"unhandled\":");
 	json.Raw(unhandled ? "true" : "false");
 	if (is_access)
@@ -1013,8 +984,7 @@ void WriteReport(const EXCEPTION_POINTERS* info, bool unhandled)
 	json.Raw("]}\n");
 	WriteToFile(g_path, json.data(), json.size(), false);
 
-	// The same facts as text, in the run log and on stderr: the dedicated server's
-	// console window closes with the process, so the log file is what survives.
+	// Same facts as text in the run log and on stderr (the console window closes with the process).
 	Writer text(g_console, sizeof(g_console));
 	text.Raw("[SDKTEST] FATAL ");
 	text.Raw(CodeName(code));
@@ -1069,12 +1039,8 @@ void WriteReport(const EXCEPTION_POINTERS* info, bool unhandled)
 	}
 }
 
-/**
- * Sees every exception first, including the ones a __try/__except further down
- * will handle. So it only reports a fatal-class one that happens outside a
- * CallGuard scope, where a sweep call's faults are caught on purpose and are not
- * crashes. It never handles anything: the search continues.
- */
+// Sees every exception first, including ones a later __try/__except handles, so it
+// reports only fatal-class exceptions outside a CallGuard scope. Never handles anything.
 LONG CALLBACK VectoredHandler(PEXCEPTION_POINTERS info)
 {
 	if (IsFatalCode(info->ExceptionRecord->ExceptionCode) && !FaultGuardScope::IsActive())
@@ -1088,7 +1054,7 @@ LONG CALLBACK VectoredHandler(PEXCEPTION_POINTERS info)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-/** Reached only when nothing handled the exception: the process is about to die. */
+// Reached only when nothing handled the exception.
 LONG WINAPI UnhandledFilter(PEXCEPTION_POINTERS info)
 {
 	int expected = 0;
@@ -1106,10 +1072,6 @@ LONG WINAPI UnhandledFilter(PEXCEPTION_POINTERS info)
 } // namespace
 
 #endif // CS2ST_WINDOWS
-
-// -----------------------------------------------------------------------------
-//  Public interface
-// -----------------------------------------------------------------------------
 
 #if CS2ST_POSIX
 
@@ -1138,11 +1100,10 @@ bool CrashRecorder::Install()
 	}
 	std::memcpy(g_path, path.c_str(), path.size() + 1);
 
-	// Whatever is there is from an earlier run; "no crash.json" has to mean none.
+	// Remove a stale file so "no crash.json" means none.
 	std::remove(g_path);
 
-	// backtrace() loads libgcc on its first call, which is not something to be
-	// doing from a signal handler.
+	// backtrace() loads libgcc on first call; warm it up outside the handler.
 	void* warm[8];
 	::backtrace(warm, 8);
 
@@ -1152,8 +1113,8 @@ bool CrashRecorder::Install()
 	struct sigaction action;
 	std::memset(&action, 0, sizeof(action));
 	action.sa_sigaction = &FatalHandler;
-	// SA_ONSTACK only has an effect on threads that have an alternate stack
-	// (CallGuard sets one during a sweep); it makes a stack overflow reportable.
+	// SA_ONSTACK only applies to threads with an alternate stack (CallGuard sets one
+	// during a sweep); it makes a stack overflow reportable.
 	action.sa_flags = SA_SIGINFO | SA_ONSTACK;
 	sigemptyset(&action.sa_mask);
 
@@ -1182,9 +1143,8 @@ void CrashRecorder::Uninstall()
 		return;
 	}
 
-	// Only take our handler out if it is still the current one. If the engine
-	// installed its own on top and saved ours as "previous", pulling ours out
-	// from under it would not help and putting the old one back would drop theirs.
+	// Only remove ours if still current; if the engine installed its own on top (saving
+	// ours as "previous"), restoring the old one would drop theirs.
 	for (int i = 0; i < kSignalCount; ++i)
 	{
 		struct sigaction current;
@@ -1204,8 +1164,8 @@ void CrashRecorder::SetPhase(const char* phase)
 
 void CrashRecorder::SetCall(const char* suite, const char* call)
 {
-	// Not atomic: a crash racing this may see a suite from one call and the name
-	// of the next. The call name is written last, and it is the one that counts.
+	// Not atomic: a racing crash may see the suite of one call and the name of the next.
+	// The call name is written last and is the one that counts.
 	CopyTruncated(g_suite, sizeof(g_suite), suite);
 	CopyTruncated(g_call, sizeof(g_call), call);
 }
@@ -1244,7 +1204,7 @@ bool CrashRecorder::Install()
 	std::memcpy(g_path, path.c_str(), path.size() + 1);
 	CopyTruncated(g_log_path, sizeof(g_log_path), SessionLogPath().c_str());
 
-	// Whatever is there is from an earlier run; "no crash.json" has to mean none.
+	// Remove a stale file so "no crash.json" means none.
 	std::remove(g_path);
 
 	g_first_done.store(0);
@@ -1274,8 +1234,7 @@ void CrashRecorder::Uninstall()
 		::RemoveVectoredExceptionHandler(g_veh);
 		g_veh = nullptr;
 	}
-	// Only take our filter out if it is still the current one. If the engine
-	// installed its own on top, theirs stays.
+	// Only remove ours if still current.
 	LPTOP_LEVEL_EXCEPTION_FILTER current = ::SetUnhandledExceptionFilter(g_previous_filter);
 	if (current != &UnhandledFilter)
 	{

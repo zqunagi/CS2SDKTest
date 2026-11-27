@@ -28,8 +28,7 @@ private:
 	void ExerciseUtlVector(TestContext& context);
 	void NoteUncoveredContainers(TestContext& context);
 
-	// Null when schemasystem is not loaded; only the engine-owned vector row
-	// needs it, the rest of the suite runs regardless.
+	// Null when schemasystem is not loaded; only the engine-owned vector row needs it.
 	ISchemaSystem* schema_ = nullptr;
 };
 
