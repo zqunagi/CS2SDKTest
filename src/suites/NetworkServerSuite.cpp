@@ -13,6 +13,7 @@
 #include <engine2/inetworkgameserver.h>
 #include <engine2/ivengineserver2.h>
 #include <engine2/networkgameserverbase.h>
+#include <engine2/serversideclient.h>
 #include <icvar.h>
 #include <interfaces/interfaces.h>
 #include <tier0/buffer_string.h>
@@ -429,6 +430,7 @@ void NetworkServerSuite::ExerciseCalls(TestContext& context)
 	ExerciseGameServer(context);
 	ExerciseGameServerBase(context);
 	InspectNetworkAddress(context);
+	InspectServerSideClient(context);
 	ExerciseLocalNetworkAddress(context);
 	NoteInheritanceShape(context);
 	NoteSideEffectingCalls(context);
@@ -1685,6 +1687,245 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 		"needs a bf_write; tier1/bitbuf.cpp is not in this build "
 		"(CS2SDKTEST_TIER1_BITBUF is off)");
 	context.SkipCall("netadr_t::Unserialize", "the same buffer, and it would overwrite the address");
+}
+
+// -----------------------------------------------------------------------------
+//  CServerSideClientBase / CServerSideClient - layout, on a client that exists
+//
+//  The engine does not preallocate clients. CNetworkGameServerBase::m_Clients
+//  starts empty and a CServerSideClient is allocated when someone connects
+//  (ConnectClient -> CreateNewClient(slot), appended by the caller), so on a
+//  server nobody has joined there is nothing to inspect. This reads the first
+//  non-null entry and says so when there is none. It never allocates one: a
+//  CServerSideClient built here would be a test of our own compiler's layout,
+//  not of the engine's.
+//
+//  What is deliberately left out of the field list, because it would put
+//  something personal into the log: m_Name and m_NetworkIDString (checked as
+//  plain pointers, not as strings, so their text is not printed), the four
+//  CSteamID members, and both ns_address members (an IP). HexDump is not
+//  called for the same reason - it prints the raw bytes next to their ASCII.
+//
+//  Not given a segment of their own: CUtlSlot (private members), ns_address,
+//  CUtlDict, CCircularBuffer, CTSQueue, ConVarUserInfoSet_t, CBitVec,
+//  CCheckTransmitInfo, CClientFrameManager and HltvReplayStats_t. Their bytes
+//  sit inside the ranges below but nothing here judges them.
+// -----------------------------------------------------------------------------
+
+void NetworkServerSuite::InspectServerSideClient(TestContext& context)
+{
+	if (game_server_ == nullptr)
+	{
+		context.SkipCall("CServerSideClient", "no game server to ask for its clients");
+		return;
+	}
+
+	// The engine's own player limit is 64; anything past that is not a client
+	// list, and an unvalidated count must not drive a loop.
+	constexpr int kMaxClientsScanned = 64;
+
+	int count = -1;
+	int index = -1;
+	CServerSideClientBase* client = nullptr;
+
+	CS2ST_CALL(context, "CNetworkGameServerBase::m_Clients", {
+		const auto& clients = game_server_->m_Clients;
+		count = clients.Count();
+		context.Detail("%d entries, m_nMaxClients %d", count, game_server_->GetMaxClients());
+
+		const int scan = count < kMaxClientsScanned ? count : kMaxClientsScanned;
+		int non_null = 0;
+		for (int i = 0; i < scan; ++i)
+		{
+			CServerSideClientBase* const entry = clients[i];
+			if (entry == nullptr)
+			{
+				continue;
+			}
+			++non_null;
+			if (client == nullptr)
+			{
+				client = entry;
+				index = i;
+			}
+		}
+		context.Detail("%d of the first %d entries are non-null", non_null, scan);
+		if (count < 0)
+		{
+			context.Fail("a vector's count cannot be negative");
+		}
+	});
+
+	if (client == nullptr)
+	{
+		context.SkipCall("CServerSideClient",
+			"m_Clients has %d entries and none is a client; the engine allocates one when a "
+			"player or bot connects, so there is nothing to inspect on this server",
+			count);
+		return;
+	}
+
+	context.Note("[CServerSideClient] inspecting m_Clients[%d] at %p; the SDK declares %zu bytes "
+	             "(CServerSideClientBase %zu)",
+		index, static_cast<const void*>(client), sizeof(CServerSideClient),
+		sizeof(CServerSideClientBase));
+
+	// ---- is this the class the second segment assumes -----------------------
+	//
+	// m_Clients holds base-class pointers, so the derived segment is an
+	// assumption until something says otherwise. Three fields the engine's
+	// constructor sets from its arguments, read through the SDK's offsets: the
+	// slot equals the position in m_Clients (CreateNewClient is passed the
+	// vector's count), the entity index is slot + 1, and the back-pointer is
+	// the server we got the vector from. All three agreeing is hard to do by
+	// accident. An HLTV client is a different class, so it opts out of the
+	// derived segment.
+	bool identity_ok = false;
+	CS2ST_CALL(context, "CServerSideClientBase back-references vs. its position in m_Clients", {
+		const int slot = client->m_nClientSlot.Get();
+		const int entity = client->m_nEntityIndex.Get();
+		CNetworkGameServerBase* const owner = client->m_pServer;
+		const unsigned char hltv_byte =
+			reinterpret_cast<const unsigned char*>(client)[offsetof(CServerSideClientBase, m_bIsHLTV)];
+
+		context.Detail("slot %d, entity index %d, m_pServer %p (the server is %p), m_bIsHLTV byte %u",
+			slot, entity, static_cast<const void*>(owner),
+			static_cast<const void*>(game_server_), static_cast<unsigned>(hltv_byte));
+
+		bool all_agree = true;
+		if (slot != index)
+		{
+			context.Fail("m_nClientSlot is not this entry's position in m_Clients");
+			all_agree = false;
+		}
+		if (entity != slot + 1)
+		{
+			context.Fail("m_nEntityIndex is not m_nClientSlot + 1");
+			all_agree = false;
+		}
+		if (owner != game_server_)
+		{
+			context.Fail("m_pServer is not the server that holds this client");
+			all_agree = false;
+		}
+		if (hltv_byte != 0)
+		{
+			context.Detail("an HLTV client is another class; the derived segment is skipped");
+		}
+		identity_ok = all_agree && hltv_byte == 0;
+	});
+
+	// ---- CServerSideClientBase -----------------------------------------------
+
+	const CServerSideClientBase* const base_view = client;
+	StructInspector base(context, "CServerSideClientBase", base_view, sizeof(CServerSideClientBase));
+
+	// INetworkMessageProcessingPreFilter is the third base; where its vptr
+	// sits is whatever the compiler decided, so it is computed, not typed.
+	const std::size_t prefilter_vptr = static_cast<std::size_t>(
+		reinterpret_cast<const unsigned char*>(
+			static_cast<const INetworkMessageProcessingPreFilter*>(base_view))
+		- reinterpret_cast<const unsigned char*>(base_view));
+
+	base.Pointer("__vftable", 0);
+	base.Pointer("__vftable (INetworkMessageProcessingPreFilter)", prefilter_vptr);
+	base.Pointer("m_NetworkIDString", offsetof(CServerSideClientBase, m_NetworkIDString));
+	base.Pointer("m_Name", offsetof(CServerSideClientBase, m_Name));
+	base.Int32  ("m_nClientSlot", offsetof(CServerSideClientBase, m_nClientSlot));
+	base.Int32  ("m_nEntityIndex", offsetof(CServerSideClientBase, m_nEntityIndex));
+	base.Pointer("m_pServer", offsetof(CServerSideClientBase, m_pServer));
+	base.Pointer("m_pNetChannel", offsetof(CServerSideClientBase, m_pNetChannel));
+	base.UInt8  ("m_nConnectionTypeFlags", offsetof(CServerSideClientBase, m_nConnectionTypeFlags));
+	// A uint8_t enum: Enum() reads four bytes, which would run into the next field.
+	base.UInt8  ("m_nSendJobState", offsetof(CServerSideClientBase, m_nSendJobState));
+	base.Bool   ("m_bSendJobIdle", offsetof(CServerSideClientBase, m_bSendJobIdle));
+	base.Enum   ("m_nSignonState", offsetof(CServerSideClientBase, m_nSignonState),
+		SIGNONSTATE_NONE, SIGNONSTATE_CHANGELEVEL);
+	base.Bool   ("m_bSplitScreenUser", offsetof(CServerSideClientBase, m_bSplitScreenUser));
+	base.Bool   ("m_bSplitAllowFastDisconnect", offsetof(CServerSideClientBase, m_bSplitAllowFastDisconnect));
+	base.Int32  ("m_nSplitScreenPlayerSlot", offsetof(CServerSideClientBase, m_nSplitScreenPlayerSlot));
+	for (std::size_t i = 0; i < 4; ++i)
+	{
+		char field[32];
+		std::snprintf(field, sizeof(field), "m_SplitScreenUsers[%zu]", i);
+		base.Pointer(field, offsetof(CServerSideClientBase, m_SplitScreenUsers) + i * sizeof(void*));
+	}
+	base.Pointer("m_pAttachedTo", offsetof(CServerSideClientBase, m_pAttachedTo));
+	base.Bool   ("m_unk301", offsetof(CServerSideClientBase, m_unk301));
+	base.Enum   ("m_nSlotReservation", offsetof(CServerSideClientBase, m_nSlotReservation),
+		CLIENT_SLOT_RECYCLABLE, CLIENT_SLOT_CREATED);
+	base.Bool   ("m_bFakePlayer", offsetof(CServerSideClientBase, m_bFakePlayer));
+	base.Bool   ("m_bLogFullUpdate", offsetof(CServerSideClientBase, m_bLogFullUpdate));
+	base.Int32  ("m_nFullUpdateCount", offsetof(CServerSideClientBase, m_nFullUpdateCount), 0, INT32_MAX);
+	base.Int16  ("m_UserID", offsetof(CServerSideClientBase, m_UserID));
+	base.Bool   ("m_bReceivedPacket", offsetof(CServerSideClientBase, m_bReceivedPacket));
+	base.Int32  ("m_nDisconnectSequence", offsetof(CServerSideClientBase, m_nDisconnectSequence));
+	base.Pointer("m_pUserInfo", offsetof(CServerSideClientBase, m_pUserInfo));
+	base.Bool   ("m_bConVarsChanged", offsetof(CServerSideClientBase, m_bConVarsChanged));
+	base.Bool   ("m_bInitialConVarsApplied", offsetof(CServerSideClientBase, m_bInitialConVarsApplied));
+	base.Bool   ("m_bIsHLTV", offsetof(CServerSideClientBase, m_bIsHLTV));
+	base.Bool   ("m_bTvStreamSinkRemoved", offsetof(CServerSideClientBase, m_bTvStreamSinkRemoved));
+	base.Pointer("m_pTvStreamSink", offsetof(CServerSideClientBase, m_pTvStreamSink));
+	base.UInt32 ("m_nSendTableCRC", offsetof(CServerSideClientBase, m_nSendTableCRC));
+	base.Int32  ("m_nSignonTick", offsetof(CServerSideClientBase, m_nSignonTick));
+	base.Int32  ("m_nDeltaTick", offsetof(CServerSideClientBase, m_nDeltaTick));
+	base.Int32  ("m_nLastReliableDeltaTick", offsetof(CServerSideClientBase, m_nLastReliableDeltaTick));
+	base.Int32  ("m_nStringTableAckTick", offsetof(CServerSideClientBase, m_nStringTableAckTick));
+	base.Int32  ("m_nLastReliableStringTableTick", offsetof(CServerSideClientBase, m_nLastReliableStringTableTick));
+	base.Pointer("m_pLastSnapshot", offsetof(CServerSideClientBase, m_pLastSnapshot));
+	base.Pointer("m_pBaseline", offsetof(CServerSideClientBase, m_pBaseline));
+	base.Int32  ("m_nBaselineUpdateTick", offsetof(CServerSideClientBase, m_nBaselineUpdateTick));
+	base.Int32  ("m_nBaselineUsed", offsetof(CServerSideClientBase, m_nBaselineUsed));
+	base.Int32  ("m_nLoadingProgress", offsetof(CServerSideClientBase, m_nLoadingProgress));
+	base.Int32  ("m_nForceWaitForTick", offsetof(CServerSideClientBase, m_nForceWaitForTick));
+	base.Bool   ("m_bLowViolence", offsetof(CServerSideClientBase, m_bLowViolence));
+	base.Bool   ("m_bLoopback", offsetof(CServerSideClientBase, m_bLoopback));
+	base.Bool   ("m_bFullyAuthenticated", offsetof(CServerSideClientBase, m_bFullyAuthenticated));
+	base.Bool   ("m_bClanOfficer", offsetof(CServerSideClientBase, m_bClanOfficer));
+	base.Bool   ("m_bClanMember", offsetof(CServerSideClientBase, m_bClanMember));
+	base.Bool   ("m_bInitialSpawnGroupsSent", offsetof(CServerSideClientBase, m_bInitialSpawnGroupsSent));
+	base.Float  ("m_flNextMessageTime", offsetof(CServerSideClientBase, m_flNextMessageTime));
+	base.Float  ("m_flSnapshotInterval", offsetof(CServerSideClientBase, m_flSnapshotInterval));
+	base.Float  ("m_flAuthTicketCanceledTime", offsetof(CServerSideClientBase, m_flAuthTicketCanceledTime));
+	base.Float  ("m_flLastUserInfoIgnoredTime", offsetof(CServerSideClientBase, m_flLastUserInfoIgnoredTime));
+	base.Int32  ("m_nMaxTicksPerWindow", offsetof(CServerSideClientBase, m_nMaxTicksPerWindow), 0, INT32_MAX);
+	base.Int32  ("m_nMaxCommandsPerWindow", offsetof(CServerSideClientBase, m_nMaxCommandsPerWindow), 0, INT32_MAX);
+	base.UInt64 ("m_nMaxBytesPerWindow", offsetof(CServerSideClientBase, m_nMaxBytesPerWindow));
+	base.Int32  ("m_nWindowStartTick", offsetof(CServerSideClientBase, m_nWindowStartTick));
+	base.Int32  ("m_nWindowCommands", offsetof(CServerSideClientBase, m_nWindowCommands), 0, INT32_MAX);
+	base.UInt64 ("m_nWindowBytes", offsetof(CServerSideClientBase, m_nWindowBytes));
+	base.Int32  ("m_nFailedCommands", offsetof(CServerSideClientBase, m_nFailedCommands), 0, INT32_MAX);
+	base.Double ("m_flLastFailedCommandTime", offsetof(CServerSideClientBase, m_flLastFailedCommandTime));
+	base.Bool   ("m_bConnectedSignonStatePending", offsetof(CServerSideClientBase, m_bConnectedSignonStatePending));
+	base.Summarize();
+
+	// ---- CServerSideClient -----------------------------------------------------
+
+	if (!identity_ok)
+	{
+		context.SkipCall("CServerSideClient (derived segment)",
+			"the identity check above did not hold, so the object is not known to be this class");
+		return;
+	}
+
+	StructInspector inspect(context, "CServerSideClient", static_cast<const CServerSideClient*>(client), sizeof(CServerSideClient));
+
+	// The engine's constructor never writes the replay server pointer, the
+	// slowdown rate or the last request time, so on a client that never
+	// replayed they hold whatever the allocator handed back. The replay tick
+	// numbers are integers and have no check to fail, so they are not listed.
+	inspect.Pointer("m_pCurrentFrame", offsetof(CServerSideClient, m_pCurrentFrame));
+	inspect.Int32  ("m_nMoveMessagesInPacket", offsetof(CServerSideClient, m_nMoveMessagesInPacket));
+	inspect.Float  ("m_flTimeClientBecameFullyConnected", offsetof(CServerSideClient, m_flTimeClientBecameFullyConnected));
+	inspect.Bool   ("m_bVoiceLoopback", offsetof(CServerSideClient, m_bVoiceLoopback));
+	inspect.Bool   ("m_bHltvReplayFromStash", offsetof(CServerSideClient, m_bHltvReplayFromStash));
+	inspect.Bool   ("m_bIsInReplayMode", offsetof(CServerSideClient, m_bIsInReplayMode));
+	inspect.Int32  ("m_nHltvReplayDelay", offsetof(CServerSideClient, m_nHltvReplayDelay));
+	inspect.Pointer("m_pHltvReplayServer", offsetof(CServerSideClient, m_pHltvReplayServer), kMayBeUninitialized);
+	inspect.Float  ("m_flHltvReplaySlowdownRate", offsetof(CServerSideClient, m_flHltvReplaySlowdownRate), kMayBeUninitialized);
+	inspect.Double ("m_flLastHltvReplayRequestTime", offsetof(CServerSideClient, m_flLastHltvReplayRequestTime), kMayBeUninitialized);
+	inspect.Pointer("m_pSendJob", offsetof(CServerSideClient, m_pSendJob));
+	inspect.Summarize();
 }
 
 // -----------------------------------------------------------------------------

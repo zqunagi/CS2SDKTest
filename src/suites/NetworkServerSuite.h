@@ -36,6 +36,7 @@ private:
 	void ExerciseGameServer(TestContext& context);
 	void ExerciseGameServerBase(TestContext& context);
 	void InspectNetworkAddress(TestContext& context);
+	void InspectServerSideClient(TestContext& context);
 	void NoteInheritanceShape(TestContext& context);
 	void NoteSideEffectingCalls(TestContext& context);
 
