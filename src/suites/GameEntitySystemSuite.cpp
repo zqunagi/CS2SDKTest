@@ -10,10 +10,14 @@
 #include <engine2/igameresourceservice.h>
 #include <engine2/ivengineserver2.h>
 #include <entity2/entityclass.h>
+#include <entity2/entitycomponent.h>
 #include <entity2/entitykeyvalues.h>
 #include <entity2/entityinstance.h>
+#include <entity2/ientity2_entityio.h>
 #include <gameentitysystem.h>
 #include <interfaces/interfaces.h>
+#include <schemalib/schemaclassinfo.h>
+#include <schemalib/schematype.h>
 
 #include "core/Log.h"
 #include "data/GameModules.h"
@@ -112,6 +116,57 @@ void* SlotAt(const void* object, std::size_t offset)
 	// memcpy, not a dereference: the offset is a hypothesis and may be misaligned.
 	std::memcpy(&value, bytes + offset, sizeof(value));
 	return value;
+}
+
+// Reads engine schema metadata. Call only inside a guarded call.
+const SchemaClassFieldData_t* FindInlineOutput(const CSchemaClassInfo* binding, std::size_t& output_offset)
+{
+	constexpr int kMaxClassDepth = 32;
+	constexpr int kMaxClassFields = 4096;
+	constexpr int kOutputSize = sizeof(CEntityIOOutput);
+	if (binding->m_nSizeOf < kOutputSize)
+	{
+		return nullptr;
+	}
+	const std::size_t max_offset = static_cast<std::size_t>(binding->m_nSizeOf - kOutputSize);
+	std::size_t base_offset = 0;
+	for (int depth = 0; depth < kMaxClassDepth && LooksLikeObjectPointer(binding); ++depth)
+	{
+		if (binding->m_nSizeOf >= kOutputSize && LooksLikeObjectPointer(binding->m_pFields))
+		{
+			for (int i = 0; i < binding->m_nNumFields && i < kMaxClassFields; ++i)
+			{
+				const SchemaClassFieldData_t& field = binding->m_pFields[i];
+				const int local_offset = field.m_nSingleInheritanceOffset;
+				if (field.m_pName == nullptr || local_offset < 0 || local_offset > binding->m_nSizeOf - kOutputSize
+					|| !LooksLikeObjectPointer(field.m_pType))
+				{
+					continue;
+				}
+				const std::size_t offset = base_offset + static_cast<std::size_t>(local_offset);
+				const char* type_name = field.m_pType->m_sTypeName.Get();
+				if (offset >= sizeof(CEntityInstance) && offset <= max_offset && offset % alignof(CEntityIOOutput) == 0
+					&& type_name != nullptr && std::strcmp(type_name, "CEntityIOOutput") == 0)
+				{
+					output_offset = offset;
+					return &field;
+				}
+			}
+		}
+		// Offsets in this field table are for single inheritance. Walk the base at its schema offset.
+		if (binding->m_nNumBaseClasses != 1 || !LooksLikeObjectPointer(binding->m_pBaseClasses))
+		{
+			break;
+		}
+		const SchemaBaseClassInfoData_t& base = binding->m_pBaseClasses[0];
+		if (base.m_nOffset > max_offset - base_offset)
+		{
+			break;
+		}
+		base_offset += base.m_nOffset;
+		binding = base.m_pClass;
+	}
+	return nullptr;
 }
 
 // Accepts everything and counts calls, so the filtered walk is comparable with the
@@ -234,6 +289,7 @@ void GameEntitySystemSuite::ExerciseCalls(TestContext& context)
 	ExerciseClassLookups(context);
 	InspectEntityClassLayout(context);
 	InspectEntityClassInfoLayout(context);
+	InspectEntityIOOutputLayout(context);
 
 	ExerciseNameLookups(context);
 	ExerciseEntityKeyValues(context);
@@ -2375,6 +2431,132 @@ void GameEntitySystemSuite::InspectEntityClassInfoLayout(TestContext& context)
 		if (info->m_pClass != probe_class_)
 		{
 			context.Fail("the class info does not point back at the class that owns it");
+		}
+	});
+}
+
+void GameEntitySystemSuite::InspectEntityIOOutputLayout(TestContext& context)
+{
+	context.Note("[CEntityIOOutput] struct layout on a live entity");
+	if (!identity_layout_verified_)
+	{
+		context.SkipCall("CEntityIOOutput", "live entity identity lookups could not be verified");
+		return;
+	}
+
+	const CEntityIOOutput* output = nullptr;
+	const char* output_name = nullptr;
+	std::size_t output_offset = 0;
+	const CallOutcome sample = CS2ST_CALL(context, "CEntityIOOutput (find live output)", {
+		const CEntityIdentity* identity = entity_system_->m_EntityList.m_pFirstActiveEntity;
+		int scanned = 0;
+		int bindings = 0;
+		for (; scanned < kMaxEntitiesScanned && LooksLikeObjectPointer(identity);
+		     ++scanned, identity = identity->m_pNext)
+		{
+			const CEntityInstance* instance = identity->m_pInstance;
+			const CEntityClass* entity_class = identity->m_pClass;
+			if (!LooksLikeObjectPointer(instance) || instance->m_pEntity != identity
+				|| !LooksLikeObjectPointer(entity_class) || !LooksLikeObjectPointer(entity_class->m_pClassInfo))
+			{
+				continue;
+			}
+			const CSchemaClassInfo* binding = entity_class->GetSchemaBinding();
+			if (!LooksLikeObjectPointer(binding))
+			{
+				continue;
+			}
+			++bindings;
+			const SchemaClassFieldData_t* field = FindInlineOutput(binding, output_offset);
+			if (field == nullptr)
+			{
+				continue;
+			}
+			char classname[64];
+			char name[64];
+			context.Detail("%.63s.%.63s at +0x%zx", SafeStringArg(identity->GetClassname(), classname),
+				SafeStringArg(field->m_pName, name), output_offset);
+			output = reinterpret_cast<const CEntityIOOutput*>(
+				reinterpret_cast<const unsigned char*>(instance) + output_offset);
+			output_name = field->m_pName;
+			return;
+		}
+		context.SkipCall("CEntityIOOutput (find live output)",
+			"no inline CEntityIOOutput field in %d scanned live entities (%d with schema bindings)",
+			scanned, bindings);
+	});
+	if (sample != CallOutcome::kOk)
+	{
+		return;
+	}
+
+	StructInspector inspect(context, "CEntityIOOutput", output, sizeof(CEntityIOOutput));
+	inspect.Pointer("__vftable", 0);
+	inspect.Pointer("m_pConnections", offsetof(CEntityIOOutput, m_pConnections));
+	inspect.Pointer("m_pDesc", offsetof(CEntityIOOutput, m_pDesc));
+	inspect.Summarize();
+
+	CS2ST_CALL(context, "CEntityIOOutput vtable vs the server module", {
+		const void* vtable = SlotAt(output, 0);
+		const char* module = ModuleOwning(context, vtable);
+		context.Detail("-> %p in %s", vtable, module != nullptr ? module : "<unknown>");
+		if (!LooksLikeObjectPointer(vtable))
+		{
+			context.Fail("an inline output must have a plausible vtable pointer");
+		}
+		else if (module == nullptr || std::strcmp(module, "server") != 0)
+		{
+			context.Suspect("the output vtable is outside the server module");
+		}
+	});
+
+	CS2ST_CALL(context, "CEntityIOOutput::m_pDesc vs the schema field", {
+		const EntOutput_t* desc = output->m_pDesc;
+		if (desc == nullptr)
+		{
+			context.SkipCall("CEntityIOOutput::m_pDesc vs the schema field", "the output has no descriptor");
+			return;
+		}
+		if (!LooksLikeObjectPointer(desc))
+		{
+			context.Fail("the descriptor is not a plausible pointer");
+			return;
+		}
+		char name_buffer[64];
+		char field_buffer[64];
+		const char* name = SafeStringArg(desc->m_pName, name_buffer);
+		const char* field_name = SafeStringArg(output_name, field_buffer);
+		context.Detail("descriptor %.63s at +0x%x, schema field %.63s at +0x%zx",
+			name, static_cast<unsigned>(desc->m_nOutputOffset), field_name, output_offset);
+		if (desc->m_pfnGetOutputOwner == nullptr && desc->m_nOutputOffset != output_offset)
+		{
+			context.Fail("the descriptor offset differs from the schema field offset");
+		}
+		const char* expected_name = std::strncmp(field_name, "m_", 2) == 0 ? field_name + 2 : field_name;
+		if (std::strcmp(name, expected_name) != 0)
+		{
+			context.Suspect("the descriptor name differs from the schema field name");
+		}
+	});
+
+	CS2ST_CALL(context, "CEntityIOOutput::m_pConnections (walk)", {
+		constexpr int kMaxConnections = 256;
+		const EntityIOConnection_t* connection = output->m_pConnections;
+		int count = 0;
+		while (connection != nullptr && count < kMaxConnections)
+		{
+			if (!LooksLikeObjectPointer(connection))
+			{
+				context.Fail("connection %d is neither null nor a plausible pointer", count);
+				return;
+			}
+			++count;
+			connection = connection->m_pNext;
+		}
+		context.Detail("-> %d connection(s)", count);
+		if (connection != nullptr)
+		{
+			context.Suspect("the connection list did not end within %d entries", kMaxConnections);
 		}
 	});
 }

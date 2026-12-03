@@ -53,6 +53,7 @@ private:
 	void InspectEntityInstanceLayout(TestContext& context);
 	void InspectEntityClassLayout(TestContext& context);
 	void InspectEntityClassInfoLayout(TestContext& context);
+	void InspectEntityIOOutputLayout(TestContext& context);
 
 	void NoteSideEffectingCalls(TestContext& context);
 
