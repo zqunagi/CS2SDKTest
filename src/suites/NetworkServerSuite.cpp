@@ -16,6 +16,7 @@
 #include <engine2/serversideclient.h>
 #include <icvar.h>
 #include <interfaces/interfaces.h>
+#include <networkstringtabledefs.h>
 #include <tier0/buffer_string.h>
 #include <tier0/convar.h>
 #if defined(CS2SDKTEST_WITH_KEYVALUES3)
@@ -1551,9 +1552,9 @@ void NetworkServerSuite::InspectNetworkAddress(TestContext& context)
 // printed), the four CSteamID members, both ns_address members (IP). HexDump is not called for the same reason: it
 // prints raw bytes next to their ASCII.
 //
-// No segment of their own (bytes sit inside the ranges below, nothing judges them): CUtlSlot (private members),
-// ns_address, CUtlDict, CCircularBuffer, CTSQueue, ConVarUserInfoSet_t, CBitVec, CCheckTransmitInfo,
-// CClientFrameManager, HltvReplayStats_t.
+// No StructInspector segment of their own: CUtlSlot (private members), CTSQueue, and the opaque CBitVec internals.
+// Container counts and sub-struct fields (NetSpikeTrace_t, ConVarUserInfoSet_t, CCheckTransmitInfo,
+// CClientFrameManager, HltvReplayStats_t) are checked below alongside the safe inline/virtual methods.
 
 void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 {
@@ -1701,6 +1702,7 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 	base.Bool   ("m_bTvStreamSinkRemoved", offsetof(CServerSideClientBase, m_bTvStreamSinkRemoved));
 	base.Pointer("m_pTvStreamSink", offsetof(CServerSideClientBase, m_pTvStreamSink));
 	base.UInt32 ("m_nSendTableCRC", offsetof(CServerSideClientBase, m_nSendTableCRC));
+	base.UInt32 ("m_nChallengeNumber", offsetof(CServerSideClientBase, m_nChallengeNumber));
 	base.Int32  ("m_nSignonTick", offsetof(CServerSideClientBase, m_nSignonTick));
 	base.Int32  ("m_nDeltaTick", offsetof(CServerSideClientBase, m_nDeltaTick));
 	base.Int32  ("m_nLastReliableDeltaTick", offsetof(CServerSideClientBase, m_nLastReliableDeltaTick));
@@ -1730,18 +1732,88 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 	base.UInt64 ("m_nWindowBytes", offsetof(CServerSideClientBase, m_nWindowBytes));
 	base.Int32  ("m_nFailedCommands", offsetof(CServerSideClientBase, m_nFailedCommands), 0, INT32_MAX);
 	base.Double ("m_flLastFailedCommandTime", offsetof(CServerSideClientBase, m_flLastFailedCommandTime));
+	base.Int32  ("m_NetSpikeTrace.m_nMinWarningBytes",
+		offsetof(CServerSideClientBase, m_NetSpikeTrace)
+		+ offsetof(CServerSideClientBase::NetSpikeTrace_t, m_nMinWarningBytes));
+	base.Int32  ("m_NetSpikeTrace.m_nStartBit",
+		offsetof(CServerSideClientBase, m_NetSpikeTrace)
+		+ offsetof(CServerSideClientBase::NetSpikeTrace_t, m_nStartBit));
+	base.Int32  ("m_NetSpikeTrace.m_nCurBit",
+		offsetof(CServerSideClientBase, m_NetSpikeTrace)
+		+ offsetof(CServerSideClientBase::NetSpikeTrace_t, m_nCurBit));
 	base.Bool   ("m_bConnectedSignonStatePending", offsetof(CServerSideClientBase, m_bConnectedSignonStatePending));
+	base.Pointer("m_ConVarUserInfoSet.m_pData",
+		offsetof(CServerSideClientBase, m_ConVarUserInfoSet)
+		+ offsetof(ConVarUserInfoSet_t, m_pData));
 	base.Summarize();
+
+	CS2ST_CALL(context, "CServerSideClientBase containers", {
+		const unsigned int unknown_cvars = base_view->m_UnknownUserInfoConVars.Count();
+		const int spawn_groups = base_view->m_LoadedSpawnGroups.Count();
+		const int ack_size = base_view->m_AckTickHistory.GetSize();
+		const int ack_avail = base_view->m_AckTickHistory.GetReadAvailable();
+		const int send_jobs = base_view->m_SendJobDelayedCalls.Count();
+		const int pending_jobs = base_view->m_PendingSendJobDelayedCalls.Count();
+		const int netspike_records = base_view->m_NetSpikeTrace.m_Records.Count();
+		const bool baselines_clear = base_view->m_BaselinesSent.IsAllClear();
+
+		context.Detail(
+			"unknown_cvars=%u spawn_groups=%d ack_history=%d/%d send_jobs=%d pending_jobs=%d "
+			"netspike_records=%d baselines_clear=%s",
+			unknown_cvars, spawn_groups, ack_avail, ack_size, send_jobs, pending_jobs,
+			netspike_records, baselines_clear ? "true" : "false");
+
+		if (spawn_groups < 0 || ack_size < 0 || ack_avail < 0 || send_jobs < 0
+			|| pending_jobs < 0 || netspike_records < 0)
+		{
+			context.Fail("a client container reported a negative size or count");
+		}
+	});
 
 
 	if (!identity_ok)
 	{
 		context.SkipCall("CServerSideClient (derived segment)",
 			"the identity check above did not hold, so the object is not known to be this class");
+		ExerciseServerSideClient(context, client, false);
 		return;
 	}
 
-	StructInspector inspect(context, "CServerSideClient", static_cast<const CServerSideClient*>(client), sizeof(CServerSideClient));
+	const CServerSideClient* const derived_view = static_cast<const CServerSideClient*>(client);
+	StructInspector inspect(context, "CServerSideClient", derived_view, sizeof(CServerSideClient));
+
+	inspect.Pointer("m_CheckTransmitInfo.m_pTransmitEntity",
+		offsetof(CServerSideClient, m_CheckTransmitInfo)
+		+ offsetof(CCheckTransmitInfo, m_pTransmitEntity));
+	inspect.Pointer("m_CheckTransmitInfo.m_pNonTransmitEntity",
+		offsetof(CServerSideClient, m_CheckTransmitInfo)
+		+ offsetof(CCheckTransmitInfo, m_pNonTransmitEntity));
+	inspect.Pointer("m_CheckTransmitInfo.m_pTransmitOutOfPVS",
+		offsetof(CServerSideClient, m_CheckTransmitInfo)
+		+ offsetof(CCheckTransmitInfo, m_pTransmitOutOfPVS));
+	inspect.Pointer("m_CheckTransmitInfo.m_pTransmitAlways",
+		offsetof(CServerSideClient, m_CheckTransmitInfo)
+		+ offsetof(CCheckTransmitInfo, m_pTransmitAlways));
+	inspect.Int32  ("m_CheckTransmitInfo.m_nPlayerSlot",
+		offsetof(CServerSideClient, m_CheckTransmitInfo)
+		+ offsetof(CCheckTransmitInfo, m_nPlayerSlot));
+	inspect.Bool   ("m_CheckTransmitInfo.m_bFullUpdate",
+		offsetof(CServerSideClient, m_CheckTransmitInfo)
+		+ offsetof(CCheckTransmitInfo, m_bFullUpdate));
+	inspect.Pointer("m_FrameManager.__vftable",
+		offsetof(CServerSideClient, m_FrameManager));
+	inspect.Int32  ("m_FrameManager.m_unk001",
+		offsetof(CServerSideClient, m_FrameManager)
+		+ offsetof(CClientFrameManager, m_unk001));
+	inspect.Int32  ("m_FrameManager.m_nNewestTick",
+		offsetof(CServerSideClient, m_FrameManager)
+		+ offsetof(CClientFrameManager, m_nNewestTick));
+	inspect.Int32  ("m_FrameManager.m_nOldestTick",
+		offsetof(CServerSideClient, m_FrameManager)
+		+ offsetof(CClientFrameManager, m_nOldestTick));
+	inspect.Pointer("m_FrameManager.m_pFrameStash",
+		offsetof(CServerSideClient, m_FrameManager)
+		+ offsetof(CClientFrameManager, m_pFrameStash));
 
 	// The engine's constructor never writes the replay server pointer, slowdown rate or last request time, so on a client
 	// that never replayed they hold allocator leftovers. The replay tick numbers are plain integers with no check.
@@ -1753,10 +1825,364 @@ void NetworkServerSuite::InspectServerSideClient(TestContext& context)
 	inspect.Bool   ("m_bIsInReplayMode", offsetof(CServerSideClient, m_bIsInReplayMode));
 	inspect.Int32  ("m_nHltvReplayDelay", offsetof(CServerSideClient, m_nHltvReplayDelay));
 	inspect.Pointer("m_pHltvReplayServer", offsetof(CServerSideClient, m_pHltvReplayServer), kMayBeUninitialized);
+	inspect.Int32  ("m_nHltvReplayStopAt", offsetof(CServerSideClient, m_nHltvReplayStopAt));
+	inspect.Int32  ("m_nHltvReplayStartAt", offsetof(CServerSideClient, m_nHltvReplayStartAt));
+	inspect.Int32  ("m_nHltvReplaySlowdownBeginAt", offsetof(CServerSideClient, m_nHltvReplaySlowdownBeginAt));
+	inspect.Int32  ("m_nHltvReplaySlowdownEndAt", offsetof(CServerSideClient, m_nHltvReplaySlowdownEndAt));
 	inspect.Float  ("m_flHltvReplaySlowdownRate", offsetof(CServerSideClient, m_flHltvReplaySlowdownRate), kMayBeUninitialized);
+	inspect.Int32  ("m_nHltvLastSendTick", offsetof(CServerSideClient, m_nHltvLastSendTick));
 	inspect.Double ("m_flLastHltvReplayRequestTime", offsetof(CServerSideClient, m_flLastHltvReplayRequestTime), kMayBeUninitialized);
+	inspect.UInt32 ("m_HltvReplayStats.m_nClients",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nClients));
+	inspect.UInt32 ("m_HltvReplayStats.m_nStartRequests",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nStartRequests));
+	inspect.UInt32 ("m_HltvReplayStats.m_nSuccessfulStarts",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nSuccessfulStarts));
+	inspect.UInt32 ("m_HltvReplayStats.m_nStopRequests",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nStopRequests));
+	inspect.UInt32 ("m_HltvReplayStats.m_nAbortStopRequests",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nAbortStopRequests));
+	inspect.UInt32 ("m_HltvReplayStats.m_nUserCancels",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nUserCancels));
+	inspect.UInt32 ("m_HltvReplayStats.m_nFullReplays",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nFullReplays));
+	inspect.UInt32 ("m_HltvReplayStats.m_nNetAbortReplays",
+		offsetof(CServerSideClient, m_HltvReplayStats)
+		+ offsetof(HltvReplayStats_t, m_nNetAbortReplays));
+	for (std::size_t i = 0; i < 6; ++i)
+	{
+		char field[48];
+		std::snprintf(field, sizeof(field), "m_HltvReplayStats.m_nFailedReplays[%zu]", i);
+		inspect.UInt32(field,
+			offsetof(CServerSideClient, m_HltvReplayStats)
+			+ offsetof(HltvReplayStats_t, m_nFailedReplays) + i * sizeof(uint32));
+	}
 	inspect.Pointer("m_pSendJob", offsetof(CServerSideClient, m_pSendJob));
 	inspect.Summarize();
+
+	CS2ST_CALL(context, "CServerSideClient containers", {
+		const int transmit_groups = derived_view->m_CheckTransmitInfo.m_LoadedSpawnGroups.Count();
+		const int frames = derived_view->m_FrameManager.m_Frames.Count();
+		const int unk311 = derived_view->m_unk311.Count();
+		const bool voice_streams_clear = derived_view->m_VoiceStreams.IsAllClear();
+		const bool voice_proximity_clear = derived_view->m_VoiceProximity.IsAllClear();
+
+		context.Detail(
+			"transmit_spawn_groups=%d frames=%d unk311=%d voice_streams_clear=%s voice_proximity_clear=%s",
+			transmit_groups, frames, unk311,
+			voice_streams_clear ? "true" : "false",
+			voice_proximity_clear ? "true" : "false");
+
+		if (transmit_groups < 0 || frames < 0 || unk311 < 0)
+		{
+			context.Fail("a CServerSideClient container reported a negative count");
+		}
+	});
+
+	ExerciseServerSideClient(context, client, true);
+}
+
+void NetworkServerSuite::ExerciseServerSideClient(TestContext& context, CServerSideClientBase* client,
+	bool is_full_client)
+{
+	context.Note("[CServerSideClientBase] safe inline & virtual calls on live client");
+
+	CS2ST_CALL(context, "CServerSideClientBase inline accessors", {
+		const CPlayerSlot slot = client->GetPlayerSlot();
+		const CPlayerUserId userid = client->GetUserID();
+		const CEntityIndex entity = client->GetEntityIndex();
+		INetChannel* const netchan = client->GetNetChannel();
+		CNetworkGameServerBase* const server = client->GetServer();
+		const ClientSlotReservation_t reservation = client->GetSlotReservation();
+		const SignonState_t signon = client->GetSignonState();
+		const bool connected = client->IsConnected();
+		const bool spawned = client->IsSpawned();
+		const bool active = client->IsActive();
+		const bool fake = client->IsFakePlayer();
+		const bool hltv = client->IsHLTV();
+		const bool auth = client->IsFullyAuthenticated();
+		const char* const name = client->GetClientName();
+		const char* const netid = client->GetNetworkIDString();
+		const CSteamID steamid = client->GetClientSteamID();
+		const netadr_t* const addr = client->GetRemoteAddress();
+
+		context.Detail(
+			"slot=%d userid=%d entity=%d signon=%d connected=%d spawned=%d active=%d "
+			"fake=%d hltv=%d auth=%d reservation=%d netchan=%p name=%s netid=%s "
+			"steamid_valid=%d addr_type=%s",
+			slot.Get(), userid.Get(), entity.Get(), static_cast<int>(signon),
+			connected ? 1 : 0, spawned ? 1 : 0, active ? 1 : 0,
+			fake ? 1 : 0, hltv ? 1 : 0, auth ? 1 : 0, static_cast<int>(reservation),
+			static_cast<const void*>(netchan),
+			name != nullptr ? "set" : "null",
+			netid != nullptr ? "set" : "null",
+			steamid.IsValid() ? 1 : 0,
+			addr != nullptr ? NetAdrTypeName(addr->GetType()) : "null");
+
+		if (server != game_server_)
+		{
+			context.Fail("GetServer() disagrees with the server holding this client");
+		}
+	});
+
+	int current_rate = 0;
+	const CallOutcome rate_outcome = CS2ST_CALL(context, "CServerSideClientBase::GetRate", {
+		current_rate = client->GetRate();
+		context.Detail("-> %d", current_rate);
+		if (current_rate < 0)
+		{
+			context.Suspect("GetRate() returned a negative rate %d", current_rate);
+		}
+	});
+
+	if (rate_outcome == CallOutcome::kOk)
+	{
+		CS2ST_CALL(context, "CServerSideClientBase::SetRate (unchanged)", {
+			client->SetRate(current_rate);
+			const int after = client->GetRate();
+			context.Detail("wrote %d back -> %d", current_rate, after);
+		});
+	}
+	else
+	{
+		context.SkipCall("CServerSideClientBase::SetRate",
+			"GetRate did not complete, so the current rate is not known");
+	}
+
+	CS2ST_CALL(context, "CServerSideClientBase::SetUpdateRate", {
+		const float prev_interval = client->m_flSnapshotInterval;
+		const float update_rate = (std::isfinite(prev_interval) && prev_interval > 0.0f)
+			? (1.0f / prev_interval)
+			: 64.0f;
+		client->SetUpdateRate(update_rate);
+		context.Detail("called with %.2f (m_flSnapshotInterval %.6f -> %.6f)",
+			static_cast<double>(update_rate),
+			static_cast<double>(prev_interval),
+			static_cast<double>(client->m_flSnapshotInterval));
+	});
+
+	if (client->GetNetChannel() != nullptr && !client->IsFakeClient())
+	{
+		CS2ST_CALL(context, "CServerSideClientBase::ClientPrintf", {
+			client->ClientPrintf("cs2sdktest: ClientPrintf probe\n");
+			context.Detail("returned for slot %d", client->GetPlayerSlot().Get());
+		});
+	}
+	else
+	{
+		context.SkipCall("CServerSideClientBase::ClientPrintf",
+			"client has no INetChannel (fake/bot client); ClientPrintf requires a net channel");
+	}
+
+	CS2ST_CALL(context, "CServerSideClientBase::IsFakeClient", {
+		context.Detail("-> %s", client->IsFakeClient() ? "true" : "false");
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::IsHumanPlayer", {
+		context.Detail("-> %s", client->IsHumanPlayer() ? "true" : "false");
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::IsHearingClient", {
+		const CPlayerSlot slot = client->GetPlayerSlot();
+		context.Detail("-> %s for slot %d",
+			client->IsHearingClient(slot) ? "true" : "false", slot.Get());
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::IsProximityHearingClient", {
+		const CPlayerSlot slot = client->GetPlayerSlot();
+		context.Detail("-> %s for slot %d",
+			client->IsProximityHearingClient(slot) ? "true" : "false", slot.Get());
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::IsLowViolenceClient", {
+		context.Detail("-> %s", client->IsLowViolenceClient() ? "true" : "false");
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::IsSplitScreenUser", {
+		context.Detail("-> %s", client->IsSplitScreenUser() ? "true" : "false");
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::ShouldSendMessages", {
+		context.Detail("-> %s", client->ShouldSendMessages() ? "true" : "false");
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::GetPlayerInfo", {
+		// Const reference into m_PlayerInfo: never copy or destroy on Windows (engine CRT owns protobuf strings).
+		const CMsgPlayerInfo& info = client->GetPlayerInfo();
+		context.Detail("-> userid=%d fakeplayer=%s ishltv=%s has_name=%s has_steamid=%s",
+			info.userid(),
+			info.fakeplayer() ? "true" : "false",
+			info.ishltv() ? "true" : "false",
+			info.has_name() ? "true" : "false",
+			info.has_steamid() ? "true" : "false");
+	});
+
+	CClientFrame* inspected_frame = nullptr;
+	CS2ST_CALL(context, "CServerSideClientBase::GetClientFrame", {
+		CClientFrame* const missing = client->GetClientFrame(-1);
+		CClientFrame* probe_frame = nullptr;
+		int probe_tick = -1;
+		if (is_full_client)
+		{
+			const auto* const derived = static_cast<const CServerSideClient*>(client);
+			probe_tick = derived->m_FrameManager.m_nNewestTick > 0
+				? derived->m_FrameManager.m_nNewestTick
+				: client->m_nDeltaTick;
+			if (probe_tick > 0)
+			{
+				probe_frame = client->GetClientFrame(probe_tick);
+			}
+			inspected_frame = probe_frame != nullptr ? probe_frame : derived->m_pCurrentFrame;
+		}
+		context.Detail("tick -1 -> %p; tick %d -> %p",
+			static_cast<const void*>(missing), probe_tick,
+			static_cast<const void*>(probe_frame));
+	});
+
+	if (inspected_frame != nullptr)
+	{
+		StructInspector frame_inspect(context, "CClientFrame", inspected_frame, sizeof(CClientFrame));
+		frame_inspect.Pointer("__vftable", 0);
+		frame_inspect.Int32  ("m_nTickCount", offsetof(CClientFrame, m_nTickCount));
+		frame_inspect.Int32  ("m_unk001", offsetof(CClientFrame, m_unk001));
+		frame_inspect.Pointer("m_pNext", offsetof(CClientFrame, m_pNext));
+		frame_inspect.Pointer("m_pSnapshot", offsetof(CClientFrame, m_pSnapshot));
+		frame_inspect.Pointer("m_pTransmitAlways", offsetof(CClientFrame, m_pTransmitAlways));
+		frame_inspect.Summarize();
+
+		CS2ST_CALL(context, "CClientFrame::IsAllocatedFromPool", {
+			context.Detail("-> %s", inspected_frame->IsAllocatedFromPool() ? "true" : "false");
+		});
+	}
+	else
+	{
+		context.SkipCall("CClientFrame",
+			"no active frame on this client (m_pCurrentFrame and GetClientFrame are null)");
+	}
+
+	CS2ST_CALL(context, "CServerSideClientBase::GetSplitScreenOwner", {
+		CServerSideClientBase* const owner = client->GetSplitScreenOwner();
+		context.Detail("-> %p (client %p)",
+			static_cast<const void*>(owner), static_cast<const void*>(client));
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::GetSplitScreenPlayerCount", {
+		const int ss_count = client->GetSplitScreenPlayerCount();
+		context.Detail("-> %d", ss_count);
+		if (ss_count < 0)
+		{
+			context.Fail("split-screen player count cannot be negative");
+		}
+	});
+
+	INetworkStringTableContainer* const string_tables = static_cast<INetworkStringTableContainer*>(
+		context.QueryInterface("engine2", INTERFACENAME_NETWORKSTRINGTABLESERVER));
+	INetworkStringTable* probe_table = nullptr;
+	if (string_tables != nullptr && string_tables->GetNumTables() > 0)
+	{
+		probe_table = string_tables->GetTable(0);
+	}
+	if (probe_table != nullptr)
+	{
+		CS2ST_CALL(context, "CServerSideClientBase::ShouldReceiveStringTableUserData", {
+			const bool recv = client->ShouldReceiveStringTableUserData(probe_table, 0);
+			context.Detail("-> %s for table 0, string 0", recv ? "true" : "false");
+		});
+	}
+	else
+	{
+		context.SkipCall("CServerSideClientBase::ShouldReceiveStringTableUserData",
+			"no INetworkStringTable available to pass");
+	}
+
+	CS2ST_CALL(context, "CServerSideClientBase::GetPlayerCommandStatus", {
+		PlayerCommandStatus_t status;
+		std::memset(static_cast<void*>(&status), 0xCD, sizeof(status));
+		client->GetPlayerCommandStatus(&status);
+		const unsigned char* raw = reinterpret_cast<const unsigned char*>(&status);
+		std::size_t untouched = 0;
+		for (std::size_t i = 0; i < sizeof(status); ++i)
+		{
+			untouched += (raw[i] == 0xCD) ? 1 : 0;
+		}
+		context.Detail(
+			"-> executed=%d received=%d margin=%.3f starved=%d discarded=%d has_queue=%s; "
+			"%zu/%zu bytes untouched",
+			status.m_nLastCmdNumberExecuted, status.m_nLastCmdNumberReceived,
+			static_cast<double>(status.m_flLastCmdRecvMargin), status.m_nStarvedCommandTicks,
+			status.m_nDiscardedCommandTicks, status.m_bHasCommandQueueStats ? "true" : "false",
+			untouched, sizeof(status));
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::GetHltvReplayDelay", {
+		context.Detail("-> %d", client->GetHltvReplayDelay());
+	});
+
+	CS2ST_CALL(context, "CServerSideClientBase::CanStartHltvReplay", {
+		context.Detail("-> %s for delay 0", client->CanStartHltvReplay(0) ? "true" : "false");
+	});
+
+	if (!is_full_client || !static_cast<const CServerSideClient*>(client)->m_bIsInReplayMode)
+	{
+		CS2ST_CALL(context, "CServerSideClientBase::ResetHltvReplayRequestTime", {
+			client->ResetHltvReplayRequestTime();
+			context.Detail("returned%s", is_full_client ? "" : " (base view)");
+		});
+	}
+	else
+	{
+		context.SkipCall("CServerSideClientBase::ResetHltvReplayRequestTime",
+			"client is currently in HLTV replay mode");
+	}
+
+	CS2ST_CALL(context, "CServerSideClientBase::GetHltvReplayStats", {
+		const char* const stats = client->GetHltvReplayStats();
+		context.Detail("-> %s", stats != nullptr ? stats : "(null)");
+	});
+
+	if (client->m_nSendJobState == CLIENT_SEND_JOB_IDLE
+		&& (!is_full_client || static_cast<const CServerSideClient*>(client)->m_pSendJob == nullptr))
+	{
+		CS2ST_CALL(context, "CServerSideClientBase::Await", {
+			client->Await();
+			context.Detail("returned (send job idle)");
+		});
+	}
+	else
+	{
+		context.SkipCall("CServerSideClientBase::Await",
+			"a send job is currently active on this client");
+	}
+
+	context.Note("[CServerSideClientBase] not called - would mutate or disconnect the live client");
+	context.SkipCall("CServerSideClient::~CServerSideClient", "would destroy the live client");
+	context.SkipCall("CServerSideClientBase::Connect / Inactivate / Reactivate / Reconnect / Disconnect / Create / Clear",
+		"mutates or tears down a live client session");
+	context.SkipCall("CServerSideClientBase::SetServer / CheckConnect",
+		"rebinds server ownership or runs connection timeout/drop checks");
+	context.SkipCall("CServerSideClientBase::ExecuteStringCommand / SendNetMessage",
+		"executes commands or sends packets on the live client");
+	context.SkipCall("INetworkChannelNotify::OnShutdownChannel / INetworkMessageProcessingPreFilter::FilterMessage",
+		"channel shutdown / incoming packet filter callbacks needing a live packet");
+	context.SkipCall("CServerSideClientBase::Process* (24 packet handlers) / ProcessSignonStateMsg",
+		"feeding fabricated net messages mutates client state or disconnects it");
+	context.SkipCall("CServerSideClientBase::ConnectionStart / BuildServerInfoMessageAsync / SendInitialSpawnGroups",
+		"registers channel handlers or queues async server-info / spawn-group sends");
+	context.SkipCall("CServerSideClientBase::UpdateAcknowledgedFramecount / UpdateSendState / UpdateUserSettings / UpdateRateFromUserInfo",
+		"mutates ack/send state, userinfo convars or fires game settings callbacks");
+	context.SkipCall("CServerSideClientBase::SendSignonData / SpawnPlayer / ActivatePlayer / SetName / SetUserCVar / FreeBaselines",
+		"mutates live signon, spawn, identity or baseline state");
+	context.SkipCall("CServerSideClientBase::StartHltvReplay / StopHltvReplay",
+		"starts or stops HLTV replay on a live client");
+	context.SkipCall("CServerSideClientBase::OnSendJobStarted / OnSendJobFinished / PerformDisconnection",
+		"internal send-job lifecycle mutators or disconnects the client");
 }
 
 // CNetworkGameServerBase is the only multiple-inheritance class here: one object has two pointer values depending on

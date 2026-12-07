@@ -7,6 +7,7 @@
 
 class CNetworkGameServerBase;
 class CGlobalVars;
+class CServerSideClientBase;
 
 namespace cs2st
 {
@@ -37,6 +38,7 @@ private:
 	void ExerciseGameServerBase(TestContext& context);
 	void InspectNetworkAddress(TestContext& context);
 	void InspectServerSideClient(TestContext& context);
+	void ExerciseServerSideClient(TestContext& context, CServerSideClientBase* client, bool is_full_client);
 	void NoteInheritanceShape(TestContext& context);
 	void NoteSideEffectingCalls(TestContext& context);
 
