@@ -1,0 +1,11 @@
+{
+  "status": "completed",
+  "reason": "manual",
+  "release": "local",
+  "game_buildid": "27215354",
+  "game_version": "1.42.0.1",
+  "duration_s": "15",
+  "finished": "2026-12-16T03:00:24Z",
+  "suspect": "",
+  "platform": "linux"
+}
