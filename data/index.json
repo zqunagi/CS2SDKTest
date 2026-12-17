@@ -1,6 +1,25 @@
 {
   "runs": [
     {
+      "id": "20261217-022245_local_b27459479",
+      "status": "completed",
+      "reason": "gameupdate",
+      "release": "local",
+      "game_buildid": "27459479",
+      "game_version": "1.42.0.2",
+      "s2sdk": "64de8f61 (2026-11-24)",
+      "platform": "linux",
+      "stage": null,
+      "finished": "2026-12-17T02:22:45Z",
+      "failed": 0,
+      "crashed": 0,
+      "total": 2904,
+      "ok": 2196,
+      "suspect": 0,
+      "skipped": 654,
+      "unavailable": 54
+    },
+    {
       "id": "20261216-030024_local_b27215354",
       "status": "completed",
       "reason": "manual",

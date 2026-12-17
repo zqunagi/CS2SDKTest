@@ -1,0 +1,11 @@
+{
+  "status": "completed",
+  "reason": "gameupdate",
+  "release": "local",
+  "game_buildid": "27459479",
+  "game_version": "1.42.0.2",
+  "duration_s": "14",
+  "finished": "2026-12-17T02:22:45Z",
+  "suspect": "",
+  "platform": "linux"
+}
